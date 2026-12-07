@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <path d="M44 92 L54 34 L92 66 Z" fill="#f4c7a1"/>
+  <path d="M156 92 L146 34 L108 66 Z" fill="#f4c7a1"/>
+  <path d="M56 80 L61 48 L82 66 Z" fill="#ffb3c1"/>
+  <path d="M144 80 L139 48 L118 66 Z" fill="#ffb3c1"/>
+  <ellipse cx="100" cy="118" rx="70" ry="58" fill="#f4c7a1"/>
+  <path d="M68 112 Q79 122 90 112" stroke="#3a2a2a" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <path d="M110 112 Q121 122 132 112" stroke="#3a2a2a" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <ellipse cx="60" cy="130" rx="11" ry="7" fill="#ffb3c1"/>
+  <ellipse cx="140" cy="130" rx="11" ry="7" fill="#ffb3c1"/>
+  <path d="M95 124 H105 L100 130 Z" fill="#ff8fa3"/>
+  <path d="M100 130 Q95 138 88 133" stroke="#3a2a2a" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M100 130 Q105 138 112 133" stroke="#3a2a2a" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M40 124 H22 M42 134 H24" stroke="#c99a76" stroke-width="3" stroke-linecap="round"/>
+  <path d="M160 124 H178 M158 134 H176" stroke="#c99a76" stroke-width="3" stroke-linecap="round"/>
+  <text x="150" y="44" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#8fa8ff">z</text>
+  <text x="164" y="28" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#8fa8ff">z</text>
+  <text x="176" y="16" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#8fa8ff">z</text>
+</svg>
