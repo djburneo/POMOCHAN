@@ -36,6 +36,7 @@ export default function App() {
   const [draft, setDraft] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(true);
 
   useEffect(() => {
     api.getState().then((s) => {
@@ -87,7 +88,7 @@ export default function App() {
   if (!state || !draft) {
     return (
       <div className="shell">
-        <TitleBar />
+        <TitleBar timerOpen={timerOpen} onToggleTimer={() => setTimerOpen(!timerOpen)} />
         <main className="app loading">Loading</main>
       </div>
     );
@@ -99,8 +100,33 @@ export default function App() {
 
   return (
     <div className="shell">
-      <TitleBar />
+      <TitleBar timerOpen={timerOpen} onToggleTimer={() => setTimerOpen(!timerOpen)} />
       <main className="app">
+      {timerOpen && (
+        <section className="card">
+          <h2>Timer</h2>
+          <div className="settings-grid">
+            {SETTING_FIELDS.map((field) => (
+              <label key={field.key}>
+                <span>{field.label}</span>
+                <input
+                  type="number"
+                  min={field.min}
+                  max={field.max}
+                  value={draft[field.key]}
+                  onChange={(e) =>
+                    setDraft({ ...draft, [field.key]: Number(e.target.value) || field.min })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <button className="primary" onClick={saveSettings}>
+            {saved ? "Saved ✓" : "Save"}
+          </button>
+        </section>
+      )}
+
       <section className={`timer-card phase-${timer.phase}`}>
         <div className="timer-head">
           <div>
@@ -132,29 +158,6 @@ export default function App() {
         <button onClick={() => run(api.skip)}>Skip</button>
         <button onClick={() => run(api.reset)}>Reset</button>
       </div>
-
-      <section className="card">
-        <h2>Timer</h2>
-        <div className="settings-grid">
-          {SETTING_FIELDS.map((field) => (
-            <label key={field.key}>
-              <span>{field.label}</span>
-              <input
-                type="number"
-                min={field.min}
-                max={field.max}
-                value={draft[field.key]}
-                onChange={(e) =>
-                  setDraft({ ...draft, [field.key]: Number(e.target.value) || field.min })
-                }
-              />
-            </label>
-          ))}
-        </div>
-        <button className="primary" onClick={saveSettings}>
-          {saved ? "Saved ✓" : "Save"}
-        </button>
-      </section>
 
       <section className="card">
         <h2>Popup images</h2>

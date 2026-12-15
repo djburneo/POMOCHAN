@@ -2,12 +2,28 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 const appWindow = getCurrentWindow();
 
-export default function TitleBar() {
+type TitleBarProps = {
+  timerOpen: boolean;
+  onToggleTimer: () => void;
+};
+
+export default function TitleBar({ timerOpen, onToggleTimer }: TitleBarProps) {
   return (
     <div className="titlebar" data-tauri-drag-region>
-      <div className="titlebar-name" data-tauri-drag-region>
-        <img src="/characters/tomato.svg" alt="" data-tauri-drag-region />
-        <span data-tauri-drag-region>Pomochan</span>
+      <div className="titlebar-start" data-tauri-drag-region>
+        <div className="titlebar-name" data-tauri-drag-region>
+          <img src="/characters/tomato.svg" alt="" data-tauri-drag-region />
+          <span data-tauri-drag-region>Pomochan</span>
+        </div>
+        <button
+          aria-label="Timer settings"
+          aria-expanded={timerOpen}
+          title="Timer settings"
+          className={`nav-toggle ${timerOpen ? "active" : ""}`}
+          onClick={onToggleTimer}
+        >
+          <svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" /><path d="M5 2.8V5l1.5 1" /></svg>
+        </button>
       </div>
       <div className="titlebar-controls">
         <button aria-label="Minimize" onClick={() => appWindow.minimize()}>

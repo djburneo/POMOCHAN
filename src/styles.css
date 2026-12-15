@@ -73,6 +73,40 @@ html.overlay #root {
   user-select: none;
 }
 
+.titlebar-start {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+}
+
+.nav-toggle {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: default;
+}
+
+.nav-toggle:hover,
+.nav-toggle.active {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.nav-toggle svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .titlebar-name {
   display: flex;
   align-items: center;
@@ -302,6 +336,12 @@ button.primary:hover {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted);
+}
+
+.settings-grid label > span {
+  min-height: 2.5em;
+  display: flex;
+  align-items: flex-end;
 }
 
 .settings-grid input {
