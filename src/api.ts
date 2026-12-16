@@ -42,9 +42,9 @@ export interface OverlayPayload {
 }
 
 export const BUILTINS = [
-  { id: "tomato", name: "Tomato" },
-  { id: "onigiri", name: "Onigiri" },
-  { id: "sleepy-cat", name: "Sleepy cat" },
+  { id: "tomato", name: "Tomato", category: "Food" },
+  { id: "onigiri", name: "Onigiri", category: "Food" },
+  { id: "sleepy-cat", name: "Sleepy cat", category: "Animals" },
 ];
 
 export const PHASE_LABELS: Record<Phase, string> = {
@@ -71,7 +71,8 @@ export const api = {
     invoke<FullState>("set_builtin_image", { phase, id }),
   importImage: (phase: Phase, path: string) =>
     invoke<FullState>("import_image", { phase, path }),
-  previewOverlay: (phase: Phase) => invoke<void>("preview_overlay", { phase }),
+  previewOverlay: (phase: Phase, image: ImageRef) =>
+    invoke<void>("preview_overlay", { phase, image }),
   currentOverlay: () => invoke<OverlayPayload | null>("current_overlay"),
   hideOverlay: () => invoke<void>("hide_overlay"),
 };

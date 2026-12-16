@@ -1,0 +1,130 @@
+.store-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.store-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.store-head > div {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  flex: 1;
+}
+
+.store-head small {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.store-current {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 4px;
+}
+
+.store-choose {
+  padding: 6px 14px;
+  font-size: 0.8rem;
+}
+
+.store-search {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid transparent;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.store-search:focus {
+  outline: none;
+  border-color: var(--ink);
+}
+
+.store-body {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 12px;
+}
+
+.store-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-self: start;
+}
+
+.store-category {
+  text-align: left;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.store-category.active {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.store-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  user-select: none;
+}
+
+.store-item.selected {
+  border-color: var(--ink);
+}
+
+.store-item img {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.store-item span {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.store-preview {
+  padding: 4px 12px;
+  font-size: 0.75rem;
+}
+
+.store-empty {
+  color: var(--muted);
+  margin: 0;
+  font-size: 0.85rem;
+}

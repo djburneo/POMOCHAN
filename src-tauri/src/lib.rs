@@ -56,9 +56,14 @@ impl AppState {
     }
 
     fn payload_for(&mut self, phase: Phase) -> OverlayPayload {
+        let image = self.config.images.get(phase).clone();
+        self.payload_with(phase, image)
+    }
+
+    fn payload_with(&mut self, phase: Phase, image: ImageRef) -> OverlayPayload {
         let payload = OverlayPayload {
             phase,
-            image: self.config.images.get(phase).clone(),
+            image,
             minutes: self.config.settings.minutes(phase),
         };
         self.overlay = Some(payload.clone());
@@ -209,8 +214,8 @@ fn import_image(phase: Phase, path: String, state: State<'_, Shared>) -> Result<
 }
 
 #[tauri::command]
-fn preview_overlay(phase: Phase, app: AppHandle, state: State<'_, Shared>) {
-    let payload = lock(&state).payload_for(phase);
+fn preview_overlay(phase: Phase, image: ImageRef, app: AppHandle, state: State<'_, Shared>) {
+    let payload = lock(&state).payload_with(phase, image);
     show_overlay(&app, payload);
 }
 
