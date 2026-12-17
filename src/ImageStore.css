@@ -1,3 +1,15 @@
+.store-phases {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 420px;
+}
+
+.store-phases button {
+  padding: 8px 2px;
+  font-size: 0.8rem;
+}
+
 .store-section {
   display: flex;
   flex-direction: column;

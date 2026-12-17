@@ -41,6 +41,7 @@ export default function App() {
   const [draft, setDraft] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [imagePhase, setImagePhase] = useState<Phase>("work");
   const [timerOpen, setTimerOpen] = useState(true);
 
   useEffect(() => {
@@ -106,23 +107,23 @@ export default function App() {
               <span>{timer.running ? NEXT_LABEL[timer.phase] : "Paused"}</span>
             </div>
             <aside className="timer-side">
-              <img
-                className="next-chip"
-                src={imageUrl(images[nextUp])}
-                alt=""
-                title={`Next: ${PHASE_LABELS[nextUp]}`}
-              />
               <div className="timer-count">
                 <strong>{timer.completed}</strong>
                 <span>DONE</span>
               </div>
             </aside>
           </div>
-          <div className="time">
+          <div className="time" data-long={minutes.length > 2}>
             <span>{minutes}</span>
             <span className="time-sep">:</span>
             <span>{seconds}</span>
             <sup>MIN</sup>
+            <img
+              className="next-chip"
+              src={imageUrl(images[nextUp])}
+              alt=""
+              title={`Next: ${PHASE_LABELS[nextUp]}`}
+            />
           </div>
           <div className="progress">
             <div className="progress-fill" style={{ width: `${progress * 100}%` }} />
@@ -166,8 +167,23 @@ export default function App() {
 
       <section className="card">
         <h2>Popup images</h2>
+        <div className="store-phases" role="group" aria-label="Popup image phase">
+          {PHASES.map((phase) => (
+            <button
+              key={phase}
+              className={imagePhase === phase ? "primary" : undefined}
+              aria-pressed={imagePhase === phase}
+              aria-controls={`images-${phase}`}
+              onClick={() => setImagePhase(phase)}
+            >
+              {PHASE_LABELS[phase]}
+            </button>
+          ))}
+        </div>
         {PHASES.map((phase) => (
-          <ImageStore key={phase} phase={phase} current={images[phase]} run={run} />
+          <div key={phase} id={`images-${phase}`} hidden={imagePhase !== phase}>
+            <ImageStore phase={phase} current={images[phase]} run={run} />
+          </div>
         ))}
       </section>
 

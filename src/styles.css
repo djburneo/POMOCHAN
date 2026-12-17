@@ -205,7 +205,7 @@ button.primary:hover {
 
 .timer-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 2fr 3fr;
   gap: 12px;
 }
 
@@ -217,6 +217,7 @@ button.primary:hover {
 }
 
 .timer-card {
+  container-type: inline-size;
   border-radius: 14px;
   padding: 16px 18px 18px;
   display: flex;
@@ -237,8 +238,10 @@ button.primary:hover {
 }
 
 .next-chip {
-  width: 56px;
-  height: 56px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 1em;
+  align-self: center;
   object-fit: contain;
 }
 
@@ -295,11 +298,15 @@ button.primary:hover {
   margin-top: auto;
   display: flex;
   align-items: flex-start;
-  font-size: 6.2rem;
+  font-size: min(6.2rem, 25cqi);
   font-weight: 500;
   line-height: 0.9;
   letter-spacing: -0.05em;
   font-variant-numeric: tabular-nums;
+}
+
+.time[data-long="true"] {
+  font-size: min(6.2rem, 20cqi);
 }
 
 .time-sep {
@@ -479,6 +486,6 @@ button.primary:hover {
   }
 
   .time {
-    font-size: 5rem;
+    font-size: min(5rem, 25cqi);
   }
 }
