@@ -73,6 +73,40 @@ html.overlay #root {
   user-select: none;
 }
 
+.titlebar-start {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+}
+
+.nav-toggle {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: default;
+}
+
+.nav-toggle:hover,
+.nav-toggle.active {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.nav-toggle svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .titlebar-name {
   display: flex;
   align-items: center;
@@ -169,7 +203,21 @@ button.primary:hover {
   background: #333;
 }
 
+.timer-row {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 12px;
+}
+
+.timer-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
 .timer-card {
+  container-type: inline-size;
   border-radius: 14px;
   padding: 16px 18px 18px;
   display: flex;
@@ -177,6 +225,24 @@ button.primary:hover {
   gap: 8px;
   min-height: 230px;
   transition: background 0.4s ease;
+}
+
+.timer-row.solo {
+  grid-template-columns: 1fr;
+}
+
+.timer-side {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.next-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 1em;
+  align-self: center;
+  object-fit: contain;
 }
 
 .timer-card.phase-work {
@@ -232,11 +298,15 @@ button.primary:hover {
   margin-top: auto;
   display: flex;
   align-items: flex-start;
-  font-size: 6.2rem;
+  font-size: min(6.2rem, 25cqi);
   font-weight: 500;
   line-height: 0.9;
   letter-spacing: -0.05em;
   font-variant-numeric: tabular-nums;
+}
+
+.time[data-long="true"] {
+  font-size: min(6.2rem, 20cqi);
 }
 
 .time-sep {
@@ -304,6 +374,12 @@ button.primary:hover {
   color: var(--muted);
 }
 
+.settings-grid label > span {
+  min-height: 2.5em;
+  display: flex;
+  align-items: flex-end;
+}
+
 .settings-grid input {
   font: inherit;
   font-size: 1.4rem;
@@ -323,70 +399,6 @@ button.primary:hover {
 
 .card > button.primary {
   align-self: flex-end;
-}
-
-.image-row {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-.image-row-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.image-row-head div {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-}
-
-.image-row-head small {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.image-preview {
-  width: 52px;
-  height: 52px;
-  object-fit: contain;
-  border-radius: 10px;
-  background: var(--bg);
-  padding: 4px;
-}
-
-.image-choices {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.image-choices button {
-  padding: 6px 14px;
-  font-size: 0.8rem;
-}
-
-.thumb {
-  padding: 3px !important;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  border-color: transparent;
-  background: var(--bg);
-}
-
-.thumb img {
-  width: 100%;
-  height: 100%;
-}
-
-.thumb.selected {
-  border-color: var(--ink);
 }
 
 .error {
@@ -465,5 +477,15 @@ button.primary:hover {
   }
   50% {
     transform: translateY(-8px);
+  }
+}
+
+@media (max-width: 760px) {
+  .timer-row {
+    grid-template-columns: 1fr;
+  }
+
+  .time {
+    font-size: min(5rem, 25cqi);
   }
 }
