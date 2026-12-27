@@ -1,53 +1,40 @@
+import Configuration from "./Configuration"
+import { useTimerAudio, type Preferences } from "./preferences"
+import { enableAudio } from "./sounds"
+import { useText } from "./language"
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   api,
   FullState,
   imageUrl,
-  Phase,
-  PHASE_LABELS,
   PHASES,
-  Settings,
   Snapshot,
 } from "./api";
-import ImageStore from "./ImageStore";
 import TitleBar from "./TitleBar";
+import TimerSettings from "./TimerSettings";
 
-const SETTING_FIELDS: { key: keyof Settings; label: string; min: number; max: number }[] = [
-  { key: "workMinutes", label: "Focus (min)", min: 1, max: 180 },
-  { key: "shortBreakMinutes", label: "Short break (min)", min: 1, max: 60 },
-  { key: "longBreakMinutes", label: "Long break (min)", min: 1, max: 120 },
-  { key: "pomodorosBeforeLongBreak", label: "Pomodoros before long break", min: 1, max: 12 },
-];
+import { changed, Draft, fromState, validSettings } from "./routine"
+import Timeline, { Completion } from "./Timeline"
+import "./Session.css"
 
-const NEXT_LABEL: Record<Phase, string> = {
-  work: "Next: break",
-  shortBreak: "Next: focus",
-  longBreak: "Next: focus",
-};
-
-function nextPhase(phase: Phase, completed: number, settings: Settings): Phase {
-  if (phase !== "work") return "work";
-  const every = Math.max(1, settings.pomodorosBeforeLongBreak);
-  return (completed + 1) % every === 0 ? "longBreak" : "shortBreak";
-}
+const labels = { work: "Pomodoro", shortBreak: "Short break", longBreak: "Long break" }
 
 function splitTime(secs: number): [string, string] {
   return [String(Math.floor(secs / 60)).padStart(2, "0"), String(secs % 60).padStart(2, "0")];
 }
 
-export default function App() {
+export default function App({ prefs, save }: { prefs: Preferences, save: (p: Preferences) => void }) {
+  const t = useText()
   const [state, setState] = useState<FullState | null>(null);
-  const [draft, setDraft] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  const [imagePhase, setImagePhase] = useState<Phase>("work");
+  useTimerAudio(state?.timer, prefs, setError)
+  const [settingsOpen, showSettings] = useState(false)
   const [timerOpen, setTimerOpen] = useState(true);
 
   useEffect(() => {
     api.getState().then((s) => {
       setState(s);
-      setDraft(s.settings);
     });
     const unlisten = listen<Snapshot>("timer:tick", (event) =>
       setState((s) => (s ? { ...s, timer: event.payload } : s)),
@@ -57,136 +44,134 @@ export default function App() {
     };
   }, []);
 
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [dismissed, dismiss] = useState(false)
+  const dirty = !!(draft && state && changed(draft, state))
+  const valid = !draft || validSettings(draft.settings)
+  function closeSettings() {
+    if (busy) return
+    setDraft(null)
+    showSettings(false)
+  }
+
+  async function saveAll(next: Preferences) {
+    setBusy(true)
+    try {
+      if (draft && dirty) {
+        setState(await api.saveSettings(draft.settings, draft.autoStart, draft.images, draft.edits))
+      }
+      save(next)
+      setDraft(null)
+      showSettings(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function run(action: () => Promise<FullState>) {
+    if (busy) return
+    setBusy(true)
     try {
-      setError(null);
-      setState(await action());
+      setError(null)
+      enableAudio()
+      setState(await action())
+      if (action === api.reset) dismiss(false)
     } catch (e) {
-      setError(String(e));
+      setError(String(e))
+    } finally {
+      setBusy(false)
     }
   }
 
-  async function saveSettings() {
-    if (!draft) return;
-    try {
-      setError(null);
-      const next = await api.saveSettings(draft);
-      setState(next);
-      setDraft(next.settings);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 1500);
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-
-  if (!state || !draft) {
+  if (!state) {
     return (
       <div className="shell">
-        <TitleBar timerOpen={timerOpen} onToggleTimer={() => setTimerOpen(!timerOpen)} />
-        <main className="app loading">Loading</main>
+        <TitleBar onSettings={() => showSettings(true)} timerOpen={timerOpen} onToggleTimer={() => setTimerOpen(!timerOpen)} />
+        <main className="app loading">
+          <span role="status" aria-label={t("Loading")}>
+            {Array.from(t("Loading"), (letter, index) => (
+              <span key={index} aria-hidden="true" style={{ animationDelay: `${index * 85}ms` }}>
+                {letter}
+              </span>
+            ))}
+          </span>
+        </main>
       </div>
     );
   }
 
-  const { timer, images } = state;
-  const progress = timer.totalSecs > 0 ? 1 - timer.remainingSecs / timer.totalSecs : 0;
+  const routine = draft ?? fromState(state)
+  const { timer, images } = state
+  const limit = state.settings.pomodorosBeforeLongBreak
+  const previous = timer.plan.slice(0, timer.index)
+  const lastBreak = previous.map(segment => segment.phase).lastIndexOf("longBreak")
+  const finished = previous.slice(lastBreak + 1).filter(segment => segment.phase === "work").length
+  const round = Math.min(limit, Math.max(1, finished + Number(timer.plan[timer.index].phase === "work")))
+  const complete = timer.status === "complete"
+  const reset = () => run(api.reset)
   const [minutes, seconds] = splitTime(timer.remainingSecs);
-  const nextUp = nextPhase(timer.phase, timer.completed, state.settings);
+  const scheduled = timer.plan[timer.index].phase
+  const nextUp = timer.phase !== scheduled ? scheduled : timer.plan[timer.index + 1]?.phase ?? (timer.unlimited ? "work" : null)
+
+  const nextImage = nextUp && nextUp !== "preparation" ? images[nextUp] : null
 
   return (
     <div className="shell">
-      <TitleBar timerOpen={timerOpen} onToggleTimer={() => setTimerOpen(!timerOpen)} />
+      <TitleBar onSettings={() => showSettings(true)} timerOpen={timerOpen} onToggleTimer={() => setTimerOpen(!timerOpen)} />
+      {settingsOpen && <Configuration prefs={prefs} save={saveAll} timer={timer} close={closeSettings} busy={busy} valid={valid}>
+        <TimerSettings state={state} onChange={setState} routine={routine} edit={setDraft} busy={busy} />
+      </Configuration>}
       <main className="app">
       <div className={`timer-row ${timerOpen ? "" : "solo"}`}>
         <div className="timer-col">
         <section className={`timer-card phase-${timer.phase}`}>
-          <div className="timer-head">
-            <div>
-              <strong>{PHASE_LABELS[timer.phase]}</strong>
-              <span>{timer.running ? NEXT_LABEL[timer.phase] : "Paused"}</span>
+          {complete ? <strong>{t("Session complete")}</strong> : <>
+            <div className="phase-tabs">
+              {PHASES.map(phase => <button key={phase} aria-pressed={phase === timer.phase}
+                disabled={busy} onClick={() => {
+                  if (phase !== timer.phase) run(() => api.selectPhase(phase))
+                }}>{t(labels[phase])}</button>)}
             </div>
-            <aside className="timer-side">
-              <div className="timer-count">
-                <strong>{timer.completed}</strong>
-                <span>DONE</span>
-              </div>
-            </aside>
-          </div>
+            <strong className="round">{timer.phase === "preparation" ? t("Preparation") :
+              `${t("Round")} ${round} ${t("of")} ${limit}`}</strong>
+          </>}
           <div className="time" data-long={minutes.length > 2}>
             <span>{minutes}</span>
             <span className="time-sep">:</span>
             <span>{seconds}</span>
             <sup>MIN</sup>
-            <img
+            {nextUp && nextImage && <img
               className="next-chip"
-              src={imageUrl(images[nextUp])}
+              src={imageUrl(nextImage)}
               alt=""
-              title={`Next: ${PHASE_LABELS[nextUp]}`}
-            />
+              title={`${t("Next")} · ${t(nextUp === "preparation" ? "Preparation" : labels[nextUp])}`}
+            />}
           </div>
-          <div className="progress">
-            <div className="progress-fill" style={{ width: `${progress * 100}%` }} />
-          </div>
+          <Timeline timer={timer} />
         </section>
         <div className="buttons">
-          {timer.running ? (
-            <button className="primary" onClick={() => run(api.pause)}>Pause</button>
+          {complete ? (
+            <button className="primary" disabled={busy} onClick={reset}>{t("New session")}</button>
+          ) : timer.running ? (
+            <button className="primary" disabled={busy} onClick={() => run(api.pause)}>{t("Pause")}</button>
           ) : (
-            <button className="primary" onClick={() => run(api.start)}>Start</button>
+            <button className="primary" disabled={busy}
+              onClick={() => run(api.start)}>{t(timer.status === "paused" ? "Resume" : "Start")}</button>
           )}
-          <button onClick={() => run(api.skip)}>Skip</button>
-          <button onClick={() => run(api.reset)}>Reset</button>
+          {timerOpen && !complete && (
+            <>
+              <button disabled={busy}
+                onClick={() => run(api.skip)}>{t("Skip")}</button>
+              <button disabled={busy} onClick={reset}>{t("Reset")}</button>
+            </>
+          )}
         </div>
         </div>
-        {timerOpen && (
-          <section className="card">
-            <h2>Timer</h2>
-            <div className="settings-grid">
-              {SETTING_FIELDS.map((field) => (
-                <label key={field.key}>
-                  <span>{field.label}</span>
-                  <input
-                    type="number"
-                    min={field.min}
-                    max={field.max}
-                    value={draft[field.key]}
-                    onChange={(e) =>
-                      setDraft({ ...draft, [field.key]: Number(e.target.value) || field.min })
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-            <button className="primary" onClick={saveSettings}>
-              {saved ? "Saved ✓" : "Save"}
-            </button>
-          </section>
-        )}
+
       </div>
 
-      <section className="card">
-        <h2>Popup images</h2>
-        <div className="store-phases" role="group" aria-label="Popup image phase">
-          {PHASES.map((phase) => (
-            <button
-              key={phase}
-              className={imagePhase === phase ? "primary" : undefined}
-              aria-pressed={imagePhase === phase}
-              aria-controls={`images-${phase}`}
-              onClick={() => setImagePhase(phase)}
-            >
-              {PHASE_LABELS[phase]}
-            </button>
-          ))}
-        </div>
-        {PHASES.map((phase) => (
-          <div key={phase} id={`images-${phase}`} hidden={imagePhase !== phase}>
-            <ImageStore phase={phase} current={images[phase]} run={run} />
-          </div>
-        ))}
-      </section>
-
+      {complete && !dismissed && <Completion timer={timer} reset={reset} finish={() => dismiss(true)} />}
       {error && <p className="error">{error}</p>}
       </main>
     </div>

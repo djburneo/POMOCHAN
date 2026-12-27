@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Phase {
+    Preparation,
     Work,
     ShortBreak,
     LongBreak,
@@ -12,15 +13,35 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    pub session_minutes: u32,
+    pub preparation_minutes: u32,
     pub work_minutes: u32,
     pub short_break_minutes: u32,
     pub long_break_minutes: u32,
     pub pomodoros_before_long_break: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutoStart {
+    pub pomodoros: bool,
+    pub breaks: bool,
+}
+
+impl Default for AutoStart {
+    fn default() -> Self {
+        Self {
+            pomodoros: false,
+            breaks: true,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            session_minutes: 0,
+            preparation_minutes: 0,
             work_minutes: 25,
             short_break_minutes: 5,
             long_break_minutes: 15,
@@ -32,15 +53,18 @@ impl Default for Settings {
 impl Settings {
     pub fn clamped(self) -> Self {
         Self {
-            work_minutes: self.work_minutes.clamp(1, 180),
-            short_break_minutes: self.short_break_minutes.clamp(1, 60),
-            long_break_minutes: self.long_break_minutes.clamp(1, 120),
-            pomodoros_before_long_break: self.pomodoros_before_long_break.clamp(1, 12),
+            session_minutes: self.session_minutes.min(1440),
+            preparation_minutes: self.preparation_minutes.min(15),
+            work_minutes: self.work_minutes.clamp(1, 60),
+            short_break_minutes: self.short_break_minutes.clamp(1, 30),
+            long_break_minutes: self.long_break_minutes.clamp(1, 60),
+            pomodoros_before_long_break: self.pomodoros_before_long_break.clamp(2, 6),
         }
     }
 
     pub fn minutes(&self, phase: Phase) -> u32 {
         match phase {
+            Phase::Preparation => self.preparation_minutes,
             Phase::Work => self.work_minutes,
             Phase::ShortBreak => self.short_break_minutes,
             Phase::LongBreak => self.long_break_minutes,
@@ -53,64 +77,233 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    Idle,
+    Running,
+    Paused,
+    Ready,
+    Complete,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Segment {
+    phase: Phase,
+    seconds: u64,
+    skipped: bool,
+    spent: u64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub phase: Phase,
+    pub status: Status,
     pub remaining_secs: u64,
     pub total_secs: u64,
     pub running: bool,
+    pub waiting: bool,
     pub completed: u32,
+    pub plan: Vec<Segment>,
+    pub index: usize,
+    pub unlimited: bool,
+    pub cycle: u32,
 }
 
 #[derive(Clone, Debug)]
 pub struct Timer {
-    phase: Phase,
+    status: Status,
     completed: u32,
+    cycle: u32,
+    since_break: u32,
+    manual: Option<Phase>,
     remaining: Duration,
     total: Duration,
     ends_at: Option<Instant>,
-    started: bool,
+    budget: u64,
+    plan: Vec<Segment>,
+    index: usize,
 }
 
 impl Timer {
     pub fn new(settings: &Settings) -> Self {
-        let total = settings.duration(Phase::Work);
-        Self {
-            phase: Phase::Work,
+        let mut timer = Self {
+            status: Status::Idle,
             completed: 0,
-            remaining: total,
-            total,
+            cycle: 1,
+            since_break: 0,
+            manual: None,
+            remaining: Duration::ZERO,
+            total: Duration::ZERO,
             ends_at: None,
-            started: false,
+            budget: if settings.session_minutes == 0 {
+                0
+            } else {
+                (u64::from(settings.session_minutes) + u64::from(settings.preparation_minutes)) * 60
+            },
+            plan: Vec::new(),
+            index: 0,
+        };
+        let first = if settings.preparation_minutes > 0 {
+            Phase::Preparation
+        } else {
+            Phase::Work
+        };
+        timer.extend(settings, first, 0);
+        timer.load_phase();
+        timer
+    }
+
+    fn extend(&mut self, settings: &Settings, mut phase: Phase, mut count: u32) {
+        let used: u64 = self.plan.iter().map(|s| s.seconds).sum();
+        let mut left = if self.budget == 0 {
+            u64::MAX
+        } else {
+            self.budget.saturating_sub(used)
+        };
+        while left > 0 {
+            if matches!(phase, Phase::ShortBreak | Phase::LongBreak) && left <= 60 {
+                phase = Phase::Work;
+            }
+            let mut seconds = settings.duration(phase).as_secs().min(left);
+            if phase != Phase::Work {
+                seconds = seconds.min(left.saturating_sub(60).max(60));
+            }
+            self.plan.push(Segment {
+                phase,
+                seconds,
+                skipped: false,
+                spent: 0,
+            });
+            left -= seconds;
+            if self.budget == 0 && phase == Phase::LongBreak {
+                break;
+            }
+            if phase == Phase::LongBreak {
+                count = 0;
+            }
+            if phase == Phase::Work {
+                count += 1;
+            }
+            phase = Self::following(phase, count, settings);
         }
+    }
+
+    fn following(phase: Phase, count: u32, settings: &Settings) -> Phase {
+        if phase != Phase::Work {
+            Phase::Work
+        } else if count >= settings.pomodoros_before_long_break {
+            Phase::LongBreak
+        } else {
+            Phase::ShortBreak
+        }
+    }
+
+    fn load_phase(&mut self) {
+        self.total = Duration::from_secs(self.plan[self.index].seconds);
+        self.remaining = self.total;
+    }
+
+    pub fn select_phase(&mut self, settings: &Settings, phase: Phase) {
+        if phase == Phase::Preparation || phase == self.phase() || self.status == Status::Complete {
+            return;
+        }
+        self.ends_at = None;
+        self.status = Status::Ready;
+        self.manual = (phase != self.plan[self.index].phase).then_some(phase);
+        if self.manual.is_some() {
+            self.total = settings.duration(phase);
+            self.remaining = self.total;
+        } else {
+            self.load_phase();
+        }
+    }
+
+    fn prepare_phase(&mut self, settings: &Settings, phase: Phase) {
+        self.plan.truncate(self.index);
+        let used: u64 = self.plan.iter().map(|s| s.seconds).sum();
+        let seconds = settings.duration(phase).as_secs();
+        let seconds = if self.budget == 0 {
+            seconds
+        } else {
+            seconds.min(self.budget.saturating_sub(used))
+        };
+        if seconds == 0 {
+            self.index -= 1;
+            self.remaining = Duration::ZERO;
+            self.status = Status::Complete;
+            return;
+        }
+        self.plan.push(Segment { phase, seconds, skipped: false, spent: 0 });
+        self.load_phase();
+        self.extend_after_current(settings);
+        self.status = Status::Ready;
+    }
+
+    pub fn configure(&mut self, settings: &Settings) {
+        if let Some(phase) = self.manual {
+            if self.status == Status::Ready {
+                self.total = settings.duration(phase);
+                self.remaining = self.total;
+            }
+            return;
+        }
+        let phase = self.phase();
+        match self.status {
+            Status::Idle => self.reset(settings),
+            Status::Ready => self.prepare_phase(settings, phase),
+            Status::Running | Status::Paused => self.extend_after_current(settings),
+            Status::Complete => {}
+        }
+    }
+
+    fn extend_after_current(&mut self, settings: &Settings) {
+        let phase = self.phase();
+        self.plan.truncate(self.index + 1);
+        if phase == Phase::LongBreak && self.budget == 0 {
+            return;
+        }
+        let count = match phase {
+            Phase::Work => self.since_break + 1,
+            Phase::LongBreak => 0,
+            _ => self.since_break,
+        };
+        self.extend(settings, Self::following(phase, count, settings), count);
     }
 
     pub fn phase(&self) -> Phase {
-        self.phase
+        self.manual.unwrap_or(self.plan[self.index].phase)
+    }
+
+    pub fn status(&self) -> Status {
+        self.status
+    }
+
+    pub fn total_minutes(&self) -> u32 {
+        (self.total.as_secs() / 60) as u32
     }
 
     pub fn has_started(&self) -> bool {
-        self.started
+        self.status != Status::Idle
     }
 
     pub fn is_running(&self) -> bool {
-        self.ends_at.is_some()
+        self.status == Status::Running
     }
 
     pub fn remaining(&self, now: Instant) -> Duration {
-        match self.ends_at {
-            Some(end) => end.saturating_duration_since(now),
-            None => self.remaining,
-        }
+        self.ends_at
+            .map_or(self.remaining, |end| end.saturating_duration_since(now))
     }
 
     pub fn start(&mut self, now: Instant) -> bool {
-        if self.is_running() {
+        if matches!(self.status, Status::Running | Status::Complete) {
             return false;
         }
-        let fresh = !self.started;
-        self.started = true;
+        let fresh = self.status == Status::Idle;
+        self.status = Status::Running;
         self.ends_at = Some(now + self.remaining);
         fresh
     }
@@ -118,6 +311,7 @@ impl Timer {
     pub fn pause(&mut self, now: Instant) {
         if let Some(end) = self.ends_at.take() {
             self.remaining = end.saturating_duration_since(now);
+            self.status = Status::Paused;
         }
     }
 
@@ -125,44 +319,92 @@ impl Timer {
         *self = Self::new(settings);
     }
 
-    pub fn advance(&mut self, settings: &Settings, now: Instant) -> Phase {
-        self.phase = match self.phase {
-            Phase::Work => {
-                self.completed += 1;
-                if self
-                    .completed
-                    .is_multiple_of(settings.pomodoros_before_long_break.max(1))
-                {
-                    Phase::LongBreak
-                } else {
-                    Phase::ShortBreak
-                }
+    fn advance(
+        &mut self,
+        settings: &Settings,
+        auto: AutoStart,
+        now: Instant,
+        skipped: bool,
+    ) -> Phase {
+        let phase = self.phase();
+        if self.status == Status::Complete {
+            return phase;
+        }
+        if self.manual.take().is_some() {
+            self.ends_at = None;
+            self.load_phase();
+            self.status = Status::Ready;
+            if !skipped {
+                return self.phase();
             }
-            Phase::ShortBreak | Phase::LongBreak => Phase::Work,
+        }
+        let phase = self.phase();
+        let spent = if skipped {
+            self.total.saturating_sub(self.remaining(now))
+        } else {
+            self.total
         };
-        self.total = settings.duration(self.phase);
-        self.remaining = self.total;
-        self.started = true;
-        self.ends_at = Some(now + self.total);
-        self.phase
+        let segment = &mut self.plan[self.index];
+        segment.skipped = skipped;
+        segment.spent = spent.as_secs();
+        if phase == Phase::Work {
+            self.completed += 1;
+            self.since_break += 1;
+        }
+        if phase == Phase::LongBreak {
+            self.since_break = 0;
+            self.cycle += 1;
+        }
+        self.ends_at = None;
+        self.remaining = Duration::ZERO;
+        if self.budget != 0 && self.index + 1 == self.plan.len() {
+            self.status = Status::Complete;
+            return phase;
+        }
+        self.index += 1;
+        if self.index == self.plan.len() {
+            self.index = 0;
+            self.plan.clear();
+            self.extend(settings, Phase::Work, 0);
+        }
+        self.load_phase();
+        self.status = Status::Ready;
+        let automatic = if self.phase() == Phase::Work {
+            auto.pomodoros
+        } else {
+            auto.breaks
+        };
+        if automatic {
+            self.start(now);
+        }
+        self.phase()
     }
 
-    pub fn tick(&mut self, settings: &Settings, now: Instant) -> Option<Phase> {
+    pub fn skip(&mut self, settings: &Settings, auto: AutoStart, now: Instant) -> Phase {
+        self.advance(settings, auto, now, true)
+    }
+
+    pub fn tick(&mut self, settings: &Settings, auto: AutoStart, now: Instant) -> Option<Phase> {
         if self.is_running() && self.remaining(now).is_zero() {
-            Some(self.advance(settings, now))
+            Some(self.advance(settings, auto, now, false))
         } else {
             None
         }
     }
 
     pub fn snapshot(&self, now: Instant) -> Snapshot {
-        let remaining_ms = self.remaining(now).as_millis() as u64;
         Snapshot {
-            phase: self.phase,
-            remaining_secs: remaining_ms.div_ceil(1000),
+            phase: self.phase(),
+            status: self.status,
+            remaining_secs: self.remaining(now).as_millis().div_ceil(1000) as u64,
             total_secs: self.total.as_secs(),
             running: self.is_running(),
+            waiting: self.status == Status::Ready,
             completed: self.completed,
+            plan: self.plan.clone(),
+            index: self.index,
+            unlimited: self.budget == 0,
+            cycle: self.cycle,
         }
     }
 }
@@ -173,11 +415,57 @@ mod tests {
 
     fn settings() -> Settings {
         Settings {
+            session_minutes: 0,
+            preparation_minutes: 0,
             work_minutes: 25,
             short_break_minutes: 5,
             long_break_minutes: 15,
             pomodoros_before_long_break: 3,
         }
+    }
+
+    #[test]
+    fn switching_restarts_without_advancing() {
+        let s = settings();
+        let mut timer = Timer::new(&s);
+        let now = Instant::now();
+        timer.start(now);
+        timer.pause(now + Duration::from_secs(900));
+        assert_eq!(timer.remaining(now).as_secs(), 600);
+        timer.select_phase(&s, Phase::ShortBreak);
+        timer.start(now);
+        timer.select_phase(&s, Phase::LongBreak);
+        assert_eq!(timer.remaining(now).as_secs(), 900);
+        timer.select_phase(&s, Phase::Work);
+        assert_eq!(timer.remaining(now).as_secs(), 1500);
+        assert_eq!(timer.status(), Status::Ready);
+        assert_eq!(timer.completed, 0);
+        assert_eq!(timer.index, 0);
+        assert_eq!(timer.plan[0].spent, 0);
+    }
+
+    #[test]
+    fn manual_break_returns_to_scheduled_round_even_with_auto_start() {
+        let s = settings();
+        let mut timer = Timer::new(&s);
+        let now = Instant::now();
+        let auto = AutoStart { pomodoros: true, breaks: true };
+        for _ in 0..4 {
+            timer.skip(&s, auto, now);
+        }
+        let plan = serde_json::to_string(&timer.plan).unwrap();
+        timer.select_phase(&s, Phase::LongBreak);
+        timer.start(now);
+        assert_eq!(timer.tick(&s, auto, now + s.duration(Phase::LongBreak)), Some(Phase::Work));
+        assert_eq!(timer.index, 4);
+        assert_eq!(timer.completed, 2);
+        assert_eq!(timer.status(), Status::Ready);
+        assert_eq!(serde_json::to_string(&timer.plan).unwrap(), plan);
+        timer.select_phase(&s, Phase::ShortBreak);
+        assert_eq!(timer.skip(&s, auto, now), Phase::LongBreak);
+        assert_eq!(timer.completed, 3);
+        assert_eq!(timer.index, 5);
+        assert_eq!(timer.plan[4].spent, 0);
     }
 
     #[test]
@@ -215,7 +503,7 @@ mod tests {
         let now = Instant::now();
         let mut phases = Vec::new();
         for _ in 0..6 {
-            phases.push(t.advance(&s, now));
+            phases.push(t.advance(&s, AutoStart::default(), now, false));
         }
         assert_eq!(
             phases,
@@ -236,18 +524,63 @@ mod tests {
         let mut t = Timer::new(&s);
         let now = Instant::now();
         t.start(now);
-        assert_eq!(t.tick(&s, now + Duration::from_secs(60)), None);
+        assert_eq!(
+            t.tick(&s, AutoStart::default(), now + Duration::from_secs(60)),
+            None
+        );
         let done = now + Duration::from_secs(25 * 60);
-        assert_eq!(t.tick(&s, done), Some(Phase::ShortBreak));
+        assert_eq!(
+            t.tick(&s, AutoStart::default(), done),
+            Some(Phase::ShortBreak)
+        );
         assert_eq!(t.remaining(done), Duration::from_secs(5 * 60));
         assert!(t.is_running());
+    }
+
+    #[test]
+    fn auto_start_is_independent_for_every_transition() {
+        let s = settings();
+        for pomodoros in [false, true] {
+            for breaks in [false, true] {
+                let auto = AutoStart { pomodoros, breaks };
+                let mut t = Timer::new(&s);
+                let mut now = Instant::now();
+                assert!(t.start(now));
+                for _ in 0..6 {
+                    now += t.total;
+                    let phase = t.tick(&s, auto, now).unwrap();
+                    let automatic = if phase == Phase::Work {
+                        pomodoros
+                    } else {
+                        breaks
+                    };
+                    assert_eq!(t.is_running(), automatic);
+                    assert_eq!(t.snapshot(now).waiting, !automatic);
+                    if !automatic {
+                        now += Duration::from_secs(5000);
+                        assert_eq!(t.tick(&s, auto, now), None);
+                        assert_eq!(t.remaining(now), s.duration(phase));
+                        assert!(!t.start(now));
+                        assert!(t.is_running());
+                        assert!(!t.snapshot(now).waiting);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
     fn tick_does_nothing_while_paused() {
         let s = settings();
         let mut t = Timer::new(&s);
-        assert_eq!(t.tick(&s, Instant::now() + Duration::from_secs(9999)), None);
+        assert_eq!(
+            t.tick(
+                &s,
+                AutoStart::default(),
+                Instant::now() + Duration::from_secs(9999)
+            ),
+            None
+        );
     }
 
     #[test]
@@ -257,11 +590,147 @@ mod tests {
             short_break_minutes: 999,
             long_break_minutes: 0,
             pomodoros_before_long_break: 0,
+            ..Settings::default()
         }
         .clamped();
         assert_eq!(s.work_minutes, 1);
-        assert_eq!(s.short_break_minutes, 60);
+        assert_eq!(s.short_break_minutes, 30);
         assert_eq!(s.long_break_minutes, 1);
-        assert_eq!(s.pomodoros_before_long_break, 1);
+        assert_eq!(s.pomodoros_before_long_break, 2);
+
+        let legacy = Settings {
+            work_minutes: 180,
+            short_break_minutes: 60,
+            long_break_minutes: 120,
+            pomodoros_before_long_break: 12,
+            ..Settings::default()
+        }
+        .clamped();
+        assert_eq!(legacy.work_minutes, 60);
+        assert_eq!(legacy.short_break_minutes, 30);
+        assert_eq!(legacy.long_break_minutes, 60);
+        assert_eq!(legacy.pomodoros_before_long_break, 6);
+    }
+
+    #[test]
+    fn preparation_precedes_the_full_session_only_once() {
+        for length in [0, 1, 60] {
+            let s = Settings {
+                session_minutes: length,
+                preparation_minutes: 5,
+                ..settings()
+            }.clamped();
+            let mut timer = Timer::new(&s);
+            let now = Instant::now();
+            assert_eq!(timer.phase(), Phase::Preparation);
+            timer.start(now);
+            assert_eq!(timer.tick(&s, AutoStart::default(), now + Duration::from_secs(300)), Some(Phase::Work));
+            if length == 0 {
+                while timer.cycle == 1 {
+                    timer.skip(&s, AutoStart::default(), now);
+                }
+                assert_eq!(timer.phase(), Phase::Work);
+                assert!(timer.plan.iter().all(|segment| segment.phase != Phase::Preparation));
+            } else {
+                assert_eq!(timer.plan[timer.index..].iter().map(|segment| segment.seconds).sum::<u64>(), u64::from(length) * 60);
+            }
+        }
+    }
+
+    #[test]
+    fn plans_exact_lengths_with_one_preparation() {
+        for length in 1..=1440 {
+            let s = Settings {
+                session_minutes: length,
+                preparation_minutes: 10,
+                ..settings()
+            }
+            .clamped();
+            let timer = Timer::new(&s);
+            assert_eq!(
+                timer.plan.iter().map(|s| s.seconds).sum::<u64>(),
+                u64::from(length + 10) * 60
+            );
+            assert_eq!(timer.plan.last().unwrap().phase, Phase::Work);
+            assert_eq!(
+                timer
+                    .plan
+                    .iter()
+                    .filter(|s| s.phase == Phase::Preparation)
+                    .count(),
+                1
+            );
+            assert!(timer.plan.iter().all(|s| s.seconds > 0));
+        }
+    }
+
+    #[test]
+    fn skipped_work_keeps_the_schedule_and_records_only_time_spent() {
+        let s = Settings {
+            session_minutes: 180,
+            pomodoros_before_long_break: 2,
+            ..settings()
+        };
+        let mut timer = Timer::new(&s);
+        let now = Instant::now();
+        timer.start(now);
+        timer.skip(&s, AutoStart::default(), now + Duration::from_secs(8));
+        assert_eq!(timer.plan[0].spent, 8);
+        assert!(timer.plan[0].skipped);
+        assert_eq!(timer.completed, 1);
+        assert_eq!(timer.plan[3].phase, Phase::LongBreak);
+        assert_eq!(timer.plan[5].phase, Phase::ShortBreak);
+    }
+
+    #[test]
+    fn ready_changes_but_active_countdown_and_budget_are_protected() {
+        let mut s = Settings {
+            session_minutes: 155,
+            preparation_minutes: 10,
+            ..settings()
+        };
+        let mut timer = Timer::new(&s);
+        let now = Instant::now();
+        timer.start(now);
+        let next = now + Duration::from_secs(600);
+        timer.tick(&s, AutoStart::default(), next);
+        assert_eq!(timer.status, Status::Ready);
+        s.work_minutes = 27;
+        timer.configure(&s);
+        assert_eq!(timer.total.as_secs(), 1620);
+        timer.start(next);
+        s.work_minutes = 49;
+        s.session_minutes = 180;
+        timer.configure(&s);
+        assert_eq!(timer.total.as_secs(), 1620);
+        timer.pause(next + Duration::from_secs(30));
+        timer.configure(&s);
+        assert_eq!(timer.remaining.as_secs(), 1590);
+        assert_eq!(timer.budget, 165 * 60);
+        timer.reset(&s);
+        assert_eq!(timer.budget, 190 * 60);
+        assert_eq!(timer.status, Status::Idle);
+    }
+
+    #[test]
+    fn final_phase_stops_even_with_auto_start() {
+        let s = Settings {
+            session_minutes: 1,
+            ..settings()
+        };
+        let mut timer = Timer::new(&s);
+        let now = Instant::now();
+        timer.start(now);
+        timer.tick(
+            &s,
+            AutoStart {
+                pomodoros: true,
+                breaks: true,
+            },
+            now + Duration::from_secs(60),
+        );
+        assert_eq!(timer.status, Status::Complete);
+        assert_eq!(timer.completed, 1);
+        assert!(!timer.start(now));
     }
 }

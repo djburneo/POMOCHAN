@@ -1,0 +1,108 @@
+.session-controls {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  display: grid;
+  gap: 10px;
+  font-size: .88rem;
+}
+
+.session-mode, .session-inputs, .session-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.session-mode div, .session-inputs div, .session-inputs label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.session-mode button {
+  padding: 6px 10px;
+  font-size: .82rem;
+}
+
+.session-mode button[aria-pressed=true] {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.session-inputs input {
+  width: 54px;
+  background: var(--bg);
+  color: var(--ink);
+  border: none;
+  border-radius: 9px;
+  padding: 6px;
+  text-align: center;
+  font: inherit;
+  font-weight: 600;
+}
+
+.phase-preparation { background: #f6c661; color: #111 }
+.rail {
+  display: flex;
+  position: relative;
+  align-items: center;
+  height: 24px;
+  margin-block: -10px;
+}
+
+.rail span {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.rail i {
+  width: 100%;
+  height: 4px;
+  background: linear-gradient(#111, #111) left no-repeat #0004;
+  clip-path: inset(0 min(3px, 12%) 0 0 round 2px);
+}
+
+.rail span[data-active=true] i {
+  background-color: #ffffff85;
+  height: 7px;
+}
+
+.rail b {
+  position: absolute;
+  pointer-events: none;
+  width: 9px;
+  height: 9px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: #111;
+}
+
+.rail .inspection {
+  position: absolute;
+  bottom: 100%;
+  background: #111;
+  color: white;
+  border-radius: 16px;
+  padding: 6px 12px;
+  width: max-content;
+  max-width: 100%;
+  font-size: .8rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.completion {
+  width: min(350px, 92vw);
+  border: none;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 16px;
+  padding: 20px;
+}
+.completion h2 { font-size: 1.16rem; margin: 0 }
+.completion::backdrop { background: #0006 }
+@media (max-width: 760px) {
+  .app > .error { order: 2 }
+}

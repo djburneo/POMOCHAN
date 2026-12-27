@@ -1,7 +1,7 @@
 mod config;
 mod timer;
 
-use config::{Config, ImageRef, Images};
+use config::{Character, Config, ImageRef, Images, Messages, Preset};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
-use timer::{Phase, Settings, Snapshot, Timer};
+use timer::{AutoStart, Phase, Settings, Snapshot, Status, Timer};
 
 const OVERLAY: &str = "overlay";
 const ALLOWED_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
@@ -30,14 +30,19 @@ struct OverlayPayload {
     phase: Phase,
     image: ImageRef,
     minutes: u32,
+    message: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FullState {
+    auto_start: AutoStart,
     timer: Snapshot,
     settings: Settings,
     images: Images,
+    characters: Vec<Character>,
+    presets: Vec<Preset>,
+    started: bool,
 }
 
 fn lock(state: &Shared) -> MutexGuard<'_, AppState> {
@@ -49,29 +54,58 @@ fn lock(state: &Shared) -> MutexGuard<'_, AppState> {
 impl AppState {
     fn full(&self) -> FullState {
         FullState {
+            auto_start: self.config.auto_start,
             timer: self.timer.snapshot(Instant::now()),
             settings: self.config.settings.clone(),
             images: self.config.images.clone(),
+            characters: self.config.characters.clone(),
+            presets: self.config.presets.clone(),
+            started: self.timer.has_started(),
         }
     }
 
-    fn payload_for(&mut self, phase: Phase) -> OverlayPayload {
-        let image = self.config.images.get(phase).clone();
-        self.payload_with(phase, image)
+    fn payload_for(&mut self, phase: Phase) -> Option<OverlayPayload> {
+        if self.timer.status() == Status::Complete {
+            self.overlay = None;
+            return None;
+        }
+        let Some(image) = self.config.images.get(phase).clone() else {
+            self.overlay = None;
+            return None;
+        };
+        let mut payload = self.payload_with(phase, image, None);
+        payload.minutes = self.timer.total_minutes();
+        self.overlay = Some(payload.clone());
+        Some(payload)
     }
 
-    fn payload_with(&mut self, phase: Phase, image: ImageRef) -> OverlayPayload {
+    fn payload_with(
+        &mut self,
+        phase: Phase,
+        image: ImageRef,
+        preview: Option<String>,
+    ) -> OverlayPayload {
+        let message = preview.or_else(|| match &image {
+            ImageRef::Custom(path) => self
+                .config
+                .character(path)
+                .map(|c| c.messages.get(phase).to_owned()),
+            ImageRef::Builtin(_) => None,
+        });
         let payload = OverlayPayload {
             phase,
             image,
+            message,
             minutes: self.config.settings.minutes(phase),
         };
         self.overlay = Some(payload.clone());
         payload
     }
 
-    fn persist(&self) -> Result<(), String> {
-        config::save(&self.config_path, &self.config)
+    fn commit_config(&mut self, config: Config) -> Result<FullState, String> {
+        config::save(&self.config_path, &config)?;
+        self.config = config;
+        Ok(self.full())
     }
 }
 
@@ -89,27 +123,75 @@ fn broadcast(app: &AppHandle, snapshot: Snapshot) {
     let _ = app.emit("timer:tick", snapshot);
 }
 
+fn notify_timer(app: &AppHandle, kind: &str, snapshot: &Snapshot) {
+    let _ = app.emit_to("main", "timer:notice", (kind, snapshot));
+}
+
+#[tauri::command]
+fn show_notice(app: AppHandle, notice: serde_json::Value) -> Result<(), String> {
+    let window = app.get_webview_window("notice").ok_or("Notification window unavailable")?;
+    if let Some(monitor) = window.primary_monitor().map_err(|e| e.to_string())? {
+        let area = monitor.work_area();
+        let size = window.outer_size().map_err(|e| e.to_string())?;
+        let margin = (16.0 * monitor.scale_factor()) as i32;
+        let position = tauri::PhysicalPosition::new(
+            area.position.x + area.size.width as i32 - size.width as i32 - margin,
+            area.position.y + area.size.height as i32 - size.height as i32 - margin,
+        );
+        window.set_position(position).map_err(|e| e.to_string())?;
+    }
+    app.emit_to("notice", "notice:show", notice).map_err(|e| e.to_string())?;
+    window.show().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn hide_notice(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("notice") {
+        let _ = window.hide();
+    }
+}
+
 fn spawn_ticker(app: AppHandle) {
     thread::spawn(move || {
+        let mut previous = 0;
+        let mut last_update = Instant::now();
         loop {
             thread::sleep(Duration::from_millis(250));
             let state = app.state::<Shared>();
-            let (snapshot, payload) = {
+            let (snapshot, payload, ended) = {
                 let mut guard = lock(&state);
                 let s = &mut *guard;
                 let now = Instant::now();
-                let payload = s
+                let transition = s
                     .timer
-                    .tick(&s.config.settings, now)
-                    .map(|phase| s.payload_for(phase));
-                (s.timer.snapshot(now), payload)
+                    .tick(&s.config.settings, s.config.auto_start, now);
+                let remaining = s.timer.remaining(now).as_millis().div_ceil(1000) as u64;
+                if transition.is_none() && remaining == previous && last_update.elapsed() < Duration::from_secs(15) {
+                    continue;
+                }
+                last_update = now;
+                let payload = transition.and_then(|phase| s.payload_for(phase));
+                (s.timer.snapshot(now), payload, transition.is_some())
             };
             if let Some(payload) = payload {
                 show_overlay(&app, payload);
             }
+            if ended {
+                notify_timer(&app, "end", &snapshot);
+            } else if snapshot.running && previous > 60 && snapshot.remaining_secs <= 60 && snapshot.total_secs > 60 {
+                notify_timer(&app, "minute", &snapshot);
+            }
+            previous = snapshot.remaining_secs;
             broadcast(&app, snapshot);
         }
     });
+}
+
+#[tauri::command]
+fn preview_plan(settings: Settings, state: State<'_, Shared>) -> Snapshot {
+    let mut timer = lock(&state).timer.clone();
+    timer.configure(&settings.clamped());
+    timer.snapshot(Instant::now())
 }
 
 #[tauri::command]
@@ -119,13 +201,17 @@ fn get_state(state: State<'_, Shared>) -> FullState {
 
 #[tauri::command]
 fn start_timer(app: AppHandle, state: State<'_, Shared>) -> FullState {
-    let (full, payload) = {
+    let (full, payload, announce) = {
         let mut s = lock(&state);
+        let waiting = s.timer.status() == Status::Ready;
         let fresh = s.timer.start(Instant::now());
         let phase = s.timer.phase();
-        let payload = fresh.then(|| s.payload_for(phase));
-        (s.full(), payload)
+        let payload = if fresh { s.payload_for(phase) } else { None };
+        (s.full(), payload, fresh || waiting)
     };
+    if announce {
+        notify_timer(&app, "start", &full.timer);
+    }
     if let Some(payload) = payload {
         show_overlay(&app, payload);
     }
@@ -148,45 +234,91 @@ fn reset_timer(state: State<'_, Shared>) -> FullState {
 }
 
 #[tauri::command]
+fn select_phase(phase: Phase, state: State<'_, Shared>) -> FullState {
+    let mut guard = lock(&state);
+    let s = &mut *guard;
+    s.timer.select_phase(&s.config.settings, phase);
+    s.full()
+}
+
+#[tauri::command]
 fn skip_phase(app: AppHandle, state: State<'_, Shared>) -> FullState {
     let (full, payload) = {
         let mut guard = lock(&state);
         let s = &mut *guard;
-        let phase = s.timer.advance(&s.config.settings, Instant::now());
+        let phase = s.timer.skip(&s.config.settings, s.config.auto_start, Instant::now());
         let payload = s.payload_for(phase);
         (s.full(), payload)
     };
-    show_overlay(&app, payload);
+    if let Some(payload) = payload {
+        show_overlay(&app, payload);
+    } else {
+        hide_overlay(app);
+    }
     full
 }
 
 #[tauri::command]
-fn save_settings(settings: Settings, state: State<'_, Shared>) -> Result<FullState, String> {
-    let mut guard = lock(&state);
-    let s = &mut *guard;
-    s.config.settings = settings.clamped();
-    if !s.timer.has_started() {
-        s.timer.reset(&s.config.settings);
+fn save_presets(mut presets: Vec<Preset>, state: State<'_, Shared>) -> Result<FullState, String> {
+    let mut s = lock(&state);
+    let mut names = std::collections::HashSet::new();
+    for preset in &mut presets {
+        preset.name = preset.name.trim().to_owned();
+        if preset.name.is_empty() || !names.insert(preset.name.to_lowercase()) {
+            return Err("Choose a unique preset name".into());
+        }
+        preset.settings = preset.settings.clone().clamped();
     }
-    s.persist()?;
+    let mut config = s.config.clone();
+    config.presets = presets;
+    config::save(&s.config_path, &config)?;
+    s.config = config;
     Ok(s.full())
 }
 
 #[tauri::command]
-fn set_builtin_image(
-    phase: Phase,
-    id: String,
+fn save_settings(
+    settings: Settings,
+    auto_start: AutoStart,
+    images: Images,
+    edits: std::collections::HashMap<String, Messages>,
     state: State<'_, Shared>,
 ) -> Result<FullState, String> {
-    let mut s = lock(&state);
-    let old = s.config.images.set(phase, ImageRef::Builtin(id));
-    remove_custom(&s.images_dir, old);
-    s.persist()?;
+    let mut guard = lock(&state);
+    let s = &mut *guard;
+    let mut config = s.config.clone();
+    config.settings = settings.clamped();
+    config.auto_start = auto_start;
+    config.images = images;
+    for (path, mut messages) in edits {
+        messages.validate()?;
+        config.characters.iter_mut().find(|c| c.path == path)
+            .ok_or("Character not found")?.messages = messages;
+    }
+    config::save(&s.config_path, &config)?;
+    s.config = config;
+    s.timer.configure(&s.config.settings);
     Ok(s.full())
 }
 
 #[tauri::command]
-fn import_image(phase: Phase, path: String, state: State<'_, Shared>) -> Result<FullState, String> {
+fn delete_character(path: String, state: State<'_, Shared>) -> Result<FullState, String> {
+    let mut s = lock(&state);
+    let mut config = s.config.clone();
+    config.delete_character(&path)?;
+    let full = s.commit_config(config)?;
+    if Path::new(&path).parent() == Some(s.images_dir.as_path()) {
+        if let Err(error) = fs::remove_file(path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("Could not remove character file: {error}");
+            }
+        }
+    }
+    Ok(full)
+}
+
+#[tauri::command]
+fn import_image(path: String, state: State<'_, Shared>) -> Result<FullState, String> {
     let source = PathBuf::from(&path);
     let ext = source
         .extension()
@@ -198,24 +330,31 @@ fn import_image(phase: Phase, path: String, state: State<'_, Shared>) -> Result<
     fs::create_dir_all(&s.images_dir).map_err(|e| e.to_string())?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
+        .map(|d| d.as_nanos())
         .unwrap_or_default();
     let target = s
         .images_dir
-        .join(format!("{}-{stamp}.{ext}", phase_slug(phase)));
+        .join(format!("character-{stamp}.{ext}"));
     fs::copy(&source, &target).map_err(|e| format!("Could not copy the image: {e}"))?;
-    let old = s.config.images.set(
-        phase,
-        ImageRef::Custom(target.to_string_lossy().into_owned()),
-    );
-    remove_custom(&s.images_dir, old);
-    s.persist()?;
-    Ok(s.full())
+    let path = target.to_string_lossy().into_owned();
+    let mut config = s.config.clone();
+    config
+        .characters
+        .push(Character::new(path, &source));
+    s.commit_config(config).inspect_err(|_| {
+        let _ = fs::remove_file(target);
+    })
 }
 
 #[tauri::command]
-fn preview_overlay(phase: Phase, image: ImageRef, app: AppHandle, state: State<'_, Shared>) {
-    let payload = lock(&state).payload_with(phase, image);
+fn preview_overlay(
+    phase: Phase,
+    image: ImageRef,
+    message: Option<String>,
+    app: AppHandle,
+    state: State<'_, Shared>,
+) {
+    let payload = lock(&state).payload_with(phase, image, message);
     show_overlay(&app, payload);
 }
 
@@ -228,23 +367,6 @@ fn current_overlay(state: State<'_, Shared>) -> Option<OverlayPayload> {
 fn hide_overlay(app: AppHandle) {
     if let Some(window) = app.get_webview_window(OVERLAY) {
         let _ = window.hide();
-    }
-}
-
-fn phase_slug(phase: Phase) -> &'static str {
-    match phase {
-        Phase::Work => "work",
-        Phase::ShortBreak => "short-break",
-        Phase::LongBreak => "long-break",
-    }
-}
-
-fn remove_custom(images_dir: &Path, old: ImageRef) {
-    if let ImageRef::Custom(old_path) = old {
-        let old_path = PathBuf::from(old_path);
-        if old_path.starts_with(images_dir) {
-            let _ = fs::remove_file(old_path);
-        }
     }
 }
 
@@ -275,12 +397,17 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            preview_plan,
+            show_notice,
+            hide_notice,
             start_timer,
             pause_timer,
             reset_timer,
+            select_phase,
             skip_phase,
             save_settings,
-            set_builtin_image,
+            save_presets,
+            delete_character,
             import_image,
             preview_overlay,
             current_overlay,
@@ -288,4 +415,28 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod assignment_tests {
+    use super::*;
+
+    #[test]
+    fn unassigned_break_still_runs_without_popup() {
+        let mut config = Config::default();
+        config.images.short_break = None;
+        let mut state = AppState {
+            timer: Timer::new(&config.settings),
+            config,
+            config_path: PathBuf::new(),
+            images_dir: PathBuf::new(),
+            overlay: None,
+        };
+        assert!(state.payload_for(Phase::Work).is_some());
+        let phase = state.timer.skip(&state.config.settings, state.config.auto_start, Instant::now());
+        assert_eq!(phase, Phase::ShortBreak);
+        assert!(state.timer.is_running());
+        assert!(state.payload_for(phase).is_none());
+        assert!(state.overlay.is_none());
+    }
 }

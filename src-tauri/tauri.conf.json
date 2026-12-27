@@ -35,6 +35,22 @@
         "visible": false,
         "focus": false,
         "shadow": false
+      },
+      {
+        "label": "notice",
+        "title": "Pomochan",
+        "url": "index.html",
+        "width": 340,
+        "height": 174,
+        "focusable": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "visible": false,
+        "focus": false,
+        "shadow": false
       }
     ],
     "security": {

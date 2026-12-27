@@ -1,16 +1,12 @@
+import { useText } from "./language"
 import { useEffect, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { api, imageUrl, OverlayPayload, PHASE_LABELS } from "./api";
+import { api, BUILTINS, imageUrl, OverlayPayload, PHASE_LABELS } from "./api";
 
 const AUTO_HIDE_MS = 10000;
 
-const MESSAGES = {
-  work: "Let's focus!",
-  shortBreak: "Time to rest a little!",
-  longBreak: "Great job! Take a long break!",
-};
-
 export default function Overlay() {
+  const t = useText()
   const [payload, setPayload] = useState<OverlayPayload | null>(null);
   const [showCount, setShowCount] = useState(0);
 
@@ -39,17 +35,18 @@ export default function Overlay() {
   }, [showCount]);
 
   if (!payload) return null;
+  const message = payload.message ?? BUILTINS.find(b => b.id === payload.image.value)?.messages[payload.phase];
 
   return (
     <div className="overlay-card" key={showCount} onClick={() => api.hideOverlay()}>
       <img className="overlay-image" src={imageUrl(payload.image)} alt="" draggable={false} />
       <div className="overlay-bubble">
-        <strong>{MESSAGES[payload.phase]}</strong>
+        <strong>{payload.message ?? t(message ?? "")}</strong>
         <span>
-          {PHASE_LABELS[payload.phase]} · {payload.minutes} min
+          {t(PHASE_LABELS[payload.phase])} · {payload.minutes} min
         </span>
       </div>
-      <small className="overlay-hint">click to close</small>
+      <small className="overlay-hint">{t("click to close")}</small>
     </div>
   );
 }

@@ -1,0 +1,283 @@
+.timer-settings {
+  container-type: inline-size;
+  min-width: 0;
+  --tone: var(--focus);
+  --secondary: #62625d;
+}
+
+.timer-settings[hidden] { display: none }
+.tone-shortBreak { --tone: var(--short) }
+.tone-longBreak { --tone: var(--long) }
+
+.timer-settings fieldset,
+.timer-settings dialog form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+
+.timer-settings h3,
+.timer-settings p {
+  color: var(--secondary);
+  font-size: .82rem;
+  margin: 0;
+}
+
+.preset-list,
+.preset-options,
+.timer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.preset-list { margin-top: 8px }
+
+.preset-list button,
+.preset-options button {
+  font-size: .82rem;
+  padding: 6px 12px;
+}
+
+.timer-settings button:disabled {
+  opacity: .45;
+  cursor: default;
+  pointer-events: none;
+}
+
+.preset-pair {
+  display: flex;
+  max-width: 100%;
+}
+
+.preset-pair button:first-child {
+  border-radius: 20px 0 0 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.preset-pair button:last-child {
+  border-radius: 0 20px 20px 0;
+  border-left: 0;
+  padding-inline: 9px;
+}
+
+.timer-fields {
+  display: grid;
+  column-gap: 26px;
+}
+
+
+@container (max-width: 320px) {
+  .preset-list button { padding-inline: 9px }
+  .preset-list { gap: 5px }
+  .timer-settings fieldset { gap: 10px }
+}
+
+.timer-control {
+  border-top: 1px solid var(--line);
+  padding: 11px 0;
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.duration-row,
+.timer-limits,
+.timer-actions,
+.timer-settings dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+
+.timer-value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: var(--bg);
+  font-size: .83rem;
+}
+
+.timer-settings input {
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: transparent;
+}
+
+.timer-value input {
+  padding: 6px 0;
+  width: 3ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  outline: none;
+}
+
+.timer-value input::-webkit-inner-spin-button,
+.timer-value input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.timer-control:has(input:disabled) :is(.timer-value, .timer-limits, input[type=range]) {
+  opacity: .5;
+  cursor: default;
+}
+
+.timer-value:focus-within { outline: 2px solid var(--ink) }
+
+.timer-settings input[type=range] {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  margin: 2px 0;
+  cursor: pointer;
+  background: linear-gradient(var(--tone),var(--tone)), linear-gradient(var(--line),var(--line));
+  background-repeat: no-repeat;
+  background-position: left center;
+}
+
+.timer-settings input[type=range]::-webkit-slider-thumb {
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: white;
+  border: 2px solid var(--tone);
+  box-shadow: 0 1px 3px #0002;
+}
+
+.timer-limits {
+  color: var(--secondary);
+  font-size: .72rem;
+  font-weight: 500;
+}
+
+.timer-settings small {
+  display: block;
+  color: #ad251c;
+  overflow-wrap: anywhere;
+}
+
+.timer-settings dialog {
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  width: min(350px, 90vw);
+  padding: 20px;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+
+.timer-settings dialog::backdrop { background: #1116 }
+
+.timer-settings dialog input {
+  margin-top: 6px;
+  display: block;
+  background: var(--bg);
+  padding: 10px;
+  border-radius: 9px;
+  width: 100%;
+}
+
+.timer-settings dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+
+.timer-settings dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.preset-options { justify-content: flex-end }
+
+.timer-limits > span {
+  flex-shrink: 0;
+}
+
+.timer-limits > [role=status] {
+  flex-shrink: 1;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.delay-unit {
+  font-size: .76rem;
+  color: var(--secondary);
+}
+
+.auto-options {
+  display: grid;
+  gap: 10px 26px;
+}
+
+
+.auto-options label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: .9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auto-options input[role=switch] {
+  appearance: none;
+  width: 44px;
+  height: 25px;
+  margin: 0;
+  padding: 3px;
+  border-radius: 20px;
+  background: #858580;
+  cursor: pointer;
+}
+
+.auto-options input[role=switch]:checked { background: #31864a }
+
+.auto-options input::before {
+  content: "";
+  display: block;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: white;
+}
+
+.auto-options input:checked::before { transform: translateX(19px) }
+
+.duration-row label { margin-right: auto }
+.duration-row .character-picker {
+  flex: 0 0 34px;
+  height: 34px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  font-size: 1.1rem;
+}
+.character-picker img { width: 100%; height: 100%; object-fit: contain }
+.character-picker:hover { border-color: var(--ink) }
+
+.timer-settings dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.timer-settings dd img { width: 24px; height: 24px; object-fit: contain }
+.timer-settings dd span { font-weight: 400; color: var(--secondary) }
