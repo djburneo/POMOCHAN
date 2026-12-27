@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Snapshot } from "./api"
 import { useText } from "./language"
 
-function duration(seconds: number) {
+export function duration(seconds: number) {
   const h = Math.floor(seconds / 3600)
   const m = Math.floor(seconds / 60) % 60
   const s = seconds % 60
@@ -40,7 +40,7 @@ export default function Timeline({ timer }: { timer: Snapshot }) {
         inspect({ index: next, position: (start + plan[next].seconds / 2) / total })
       }}>
       {plan.map((item, i) => (
-        <span key={i} style={{ flex: item.seconds }} data-active={hover && selected === i}
+        <span key={i} data-phase={item.phase} style={{ flex: item.seconds }} data-active={hover && selected === i}
           onPointerMove={event => {
             const rect = event.currentTarget.parentElement!.getBoundingClientRect()
             inspect({ index: i, position: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) })

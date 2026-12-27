@@ -216,11 +216,6 @@
   text-wrap: balance;
 }
 
-.delay-unit {
-  font-size: .76rem;
-  color: var(--secondary);
-}
-
 .auto-options {
   display: grid;
   gap: 10px 26px;
@@ -260,7 +255,9 @@
 
 .auto-options input:checked::before { transform: translateX(19px) }
 
-.duration-row label { margin-right: auto }
+.duration-row label:has(+ [role=switch]) { margin-right: 0 }
+.duration-row label:not(:has(+ [role=switch])),
+.duration-row input[role=switch] { margin-right: auto }
 .duration-row .character-picker {
   flex: 0 0 34px;
   height: 34px;
@@ -281,3 +278,47 @@
 
 .timer-settings dd img { width: 24px; height: 24px; object-fit: contain }
 .timer-settings dd span { font-weight: 400; color: var(--secondary) }
+
+.timer-settings dialog.create-preset {
+  width: min(398px, 100vw - 24px);
+  max-height: calc(100dvh - 28px);
+  max-width: none;
+  padding: clamp(14px, 4vw, 22px);
+  overflow: hidden;
+  box-shadow: 0 14px 48px #0002;
+}
+
+.create-preset[open] { display: flex }
+.timer-settings .create-preset form {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 12px;
+  min-height: 0;
+}
+
+.create-preset form > label { font-weight: 600 }
+.timer-settings .create-preset input {
+  font-size: 1rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 10px 12px;
+}
+.create-preset input:focus { outline: 2px solid var(--ink); outline-offset: -2px }
+.preset-summary { overflow-y: auto; min-height: 0; padding-right: 4px }
+.timer-settings .preset-summary h3 { margin: 0 0 6px 2px }
+.timer-settings .preset-summary dl {
+  background: var(--bg);
+  border: none;
+  border-radius: 12px;
+  padding: 9px 12px;
+  gap: 7px;
+  font-size: .86rem;
+  font-variant-numeric: tabular-nums;
+}
+.timer-settings .preset-summary dl + h3 { margin-top: 12px }
+.preset-summary dt { display: flex; align-items: center; gap: 8px }
+.preset-avatar { display: grid; place-items: center; width: 26px; height: 26px }
+.preset-avatar img { width: 100%; height: 100%; object-fit: contain }
+.create-preset .preset-options { border-top: 1px solid var(--line); padding-top: 12px }
+.create-preset .preset-options button { padding: 8px 18px }

@@ -9,16 +9,19 @@ import {
   FullState,
   imageUrl,
   PHASES,
+  STAGES,
+  Stage,
   Snapshot,
 } from "./api";
 import TitleBar from "./TitleBar";
 import TimerSettings from "./TimerSettings";
 
-import { changed, Draft, fromState, validSettings } from "./routine"
+import { remember, changed, Draft, fromState, validSettings } from "./routine"
+import SessionControls, { SmartProgress } from "./SessionControls"
 import Timeline, { Completion } from "./Timeline"
 import "./Session.css"
 
-const labels = { work: "Pomodoro", shortBreak: "Short break", longBreak: "Long break" }
+const labels = { preparation: "Preparation", work: "Pomodoro", shortBreak: "Short break", longBreak: "Long break" }
 
 function splitTime(secs: number): [string, string] {
   return [String(Math.floor(secs / 60)).padStart(2, "0"), String(secs % 60).padStart(2, "0")];
@@ -46,7 +49,7 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
 
   const [draft, setDraft] = useState<Draft | null>(null)
   const [busy, setBusy] = useState(false)
-  const [dismissed, dismiss] = useState(false)
+  const [planning, plan] = useState(false)
   const dirty = !!(draft && state && changed(draft, state))
   const valid = !draft || validSettings(draft.settings)
   function closeSettings() {
@@ -55,12 +58,15 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
     showSettings(false)
   }
 
-  async function saveAll(next: Preferences) {
+  async function saveAll(next: Preferences, fullscreenBreaks: boolean) {
     setBusy(true)
     try {
-      if (draft && dirty) {
-        setState(await api.saveSettings(draft.settings, draft.autoStart, draft.images, draft.edits))
+      if (state && (dirty || fullscreenBreaks !== state.fullscreenBreaks)) {
+        const routine = draft ?? fromState(state)
+        const saved = await api.saveSettings(fullscreenBreaks, routine.settings, routine.autoStart, routine.images, routine.edits)
+        setState(saved)
       }
+      if (draft) remember(draft)
       save(next)
       setDraft(null)
       showSettings(false)
@@ -76,7 +82,6 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
       setError(null)
       enableAudio()
       setState(await action())
-      if (action === api.reset) dismiss(false)
     } catch (e) {
       setError(String(e))
     } finally {
@@ -101,7 +106,6 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
     );
   }
 
-  const routine = draft ?? fromState(state)
   const { timer, images } = state
   const limit = state.settings.pomodorosBeforeLongBreak
   const previous = timer.plan.slice(0, timer.index)
@@ -110,30 +114,48 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
   const round = Math.min(limit, Math.max(1, finished + Number(timer.plan[timer.index].phase === "work")))
   const complete = timer.status === "complete"
   const reset = () => run(api.reset)
+  async function newSession() {
+    await run(api.reset)
+    plan(true)
+  }
   const [minutes, seconds] = splitTime(timer.remainingSecs);
   const scheduled = timer.plan[timer.index].phase
-  const nextUp = timer.phase !== scheduled ? scheduled : timer.plan[timer.index + 1]?.phase ?? (timer.unlimited ? "work" : null)
+  const tabs: Stage[] = scheduled === "preparation" ? STAGES : PHASES
+  const currentImage = !complete && images[timer.phase]
 
-  const nextImage = nextUp && nextUp !== "preparation" ? images[nextUp] : null
 
   return (
     <div className="shell">
       <TitleBar onSettings={() => showSettings(true)} timerOpen={timerOpen} onToggleTimer={() => setTimerOpen(!timerOpen)} />
-      {settingsOpen && <Configuration prefs={prefs} save={saveAll} timer={timer} close={closeSettings} busy={busy} valid={valid}>
-        <TimerSettings state={state} onChange={setState} routine={routine} edit={setDraft} busy={busy} />
+      {planning && <SessionControls busy={busy} running={timer.running} close={() => plan(false)}
+        start={async (minutes, pace) => {
+          setBusy(true)
+          try {
+            enableAudio()
+            setState(await api.startSmart(minutes, pace))
+            plan(false)
+          } finally {
+            setBusy(false)
+          }
+        }} />}
+      {settingsOpen && <Configuration fullscreenBreaks={state.fullscreenBreaks} timerChanged={dirty} prefs={prefs} save={saveAll} timer={timer} close={closeSettings} busy={busy} valid={valid}>
+        <TimerSettings state={state} onChange={setState} routine={draft ?? fromState(state)} edit={setDraft} busy={busy} />
       </Configuration>}
       <main className="app">
       <div className={`timer-row ${timerOpen ? "" : "solo"}`}>
         <div className="timer-col">
         <section className={`timer-card phase-${timer.phase}`}>
-          {complete ? <strong>{t("Session complete")}</strong> : <>
+          {complete ? <strong>{t("Session complete")}</strong> : timer.pace ? <SmartProgress timer={timer} /> : <>
+            <div className="timer-navigation">
             <div className="phase-tabs">
-              {PHASES.map(phase => <button key={phase} aria-pressed={phase === timer.phase}
+              {tabs.map(phase => <button key={phase} aria-pressed={phase === timer.phase}
                 disabled={busy} onClick={() => {
                   if (phase !== timer.phase) run(() => api.selectPhase(phase))
                 }}>{t(labels[phase])}</button>)}
             </div>
-            <strong className="round">{timer.phase === "preparation" ? t("Preparation") :
+            <button className="smart-launch" disabled={busy} onClick={() => plan(true)}>✦ {t("Smart Session")}</button>
+            </div>
+            <strong className="round">{
               `${t("Round")} ${round} ${t("of")} ${limit}`}</strong>
           </>}
           <div className="time" data-long={minutes.length > 2}>
@@ -141,11 +163,11 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
             <span className="time-sep">:</span>
             <span>{seconds}</span>
             <sup>MIN</sup>
-            {nextUp && nextImage && <img
-              className="next-chip"
-              src={imageUrl(nextImage)}
+            {currentImage && <img
+              className="phase-character"
+              src={imageUrl(currentImage)}
               alt=""
-              title={`${t("Next")} · ${t(nextUp === "preparation" ? "Preparation" : labels[nextUp])}`}
+              title={t(labels[timer.phase])}
             />}
           </div>
           <Timeline timer={timer} />
@@ -159,11 +181,11 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
             <button className="primary" disabled={busy}
               onClick={() => run(api.start)}>{t(timer.status === "paused" ? "Resume" : "Start")}</button>
           )}
-          {timerOpen && !complete && (
+          {(timerOpen || timer.pace) && !complete && (
             <>
               <button disabled={busy}
                 onClick={() => run(api.skip)}>{t("Skip")}</button>
-              <button disabled={busy} onClick={reset}>{t("Reset")}</button>
+              <button disabled={busy} onClick={reset}>{t(timer.pace ? "End" : "Reset")}</button>
             </>
           )}
         </div>
@@ -171,7 +193,7 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
 
       </div>
 
-      {complete && !dismissed && <Completion timer={timer} reset={reset} finish={() => dismiss(true)} />}
+      {complete && <Completion timer={timer} reset={newSession} finish={reset} />}
       {error && <p className="error">{error}</p>}
       </main>
     </div>

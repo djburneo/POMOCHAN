@@ -68,10 +68,11 @@ export function timestamp(p: Preferences) {
 
 export interface Notice {
   title: string
+  detail: string
   body: string
   stamp: string
   seconds: number
-  minimal: boolean
+  style: string
   phase: Stage
 }
 
@@ -83,11 +84,13 @@ export function sendNotice(p: Preferences, kind: EventKind, timer: Snapshot) {
   const name = t({ preparation: "Preparation", work: "Pomodoro", shortBreak: "Short break", longBreak: "Long break" }[phase])
   const status = kind === "minute" ? "One minute left" : kind === "test" ? "Test notification" : timer.waiting ? "Ready" : "Started"
   const finished = timer.status === "complete" && kind !== "test"
-  const title = finished ? t("Session complete") : name + " · " + t(status)
+  const custom = p.style === "Custom"
+  const title = finished ? t("Session complete") : custom ? name + " · " + t(status) : name
+  const detail = finished || custom ? "" : t(status)
   const body = finished ? timer.completed + " " + t("Pomodoros completed") : kind === "minute" ? t("Wrap up this phase.") :
-    p.style === "Custom" && phase !== "preparation" ? p.messages[phase].trim() :
+    custom && phase !== "preparation" ? p.messages[phase].trim() :
     (timer.waiting && kind !== "test" ? t("Press Start to begin") + " · " : "") + timer.totalSecs / 60 + " min"
-  const notice: Notice = { title, body, stamp: timestamp(p), seconds: p.seconds, minimal: p.style === "Minimalist", phase }
+  const notice: Notice = { title, detail, body, stamp: timestamp(p), seconds: p.seconds, style: p.style, phase }
   return invoke<void>("show_notice", { notice })
 }
 

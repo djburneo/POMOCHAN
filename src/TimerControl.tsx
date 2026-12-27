@@ -1,3 +1,4 @@
+import SettingInfo from "./SettingInfo"
 import { useText } from "./language"
 import { useRef, useState, type ReactNode } from "react"
 import { PHASE_LABELS, type Settings } from "./api"
@@ -6,7 +7,7 @@ export const fields = [
   { key: "workMinutes", phase: "work", label: PHASE_LABELS.work, min: 1, max: 60 },
   { key: "shortBreakMinutes", phase: "shortBreak", label: PHASE_LABELS.shortBreak, min: 1, max: 30 },
   { key: "longBreakMinutes", phase: "longBreak", label: PHASE_LABELS.longBreak, min: 1, max: 60 },
-  { key: "pomodorosBeforeLongBreak", label: "Long break delay", min: 2, max: 6 },
+  { key: "pomodorosBeforeLongBreak", label: "Rounds before long break", min: 2, max: 6 },
 ] as const
 
 export const preparationField = { key: "preparationMinutes", label: "Preparation", min: 1, max: 15 } as const
@@ -33,12 +34,12 @@ export default function TimerControl({ field, value, change, children, disabled 
     change(key, Math.min(max, Math.max(min, next)))
   }
 
-  const name = unit ? label + " " + t("minutes") : label + " " + t("in Pomodoros")
+  const name = unit ? label + " " + t("minutes") : label
 
   return (
     <div className="timer-control">
       <div className="duration-row">
-        <label htmlFor={key}>{label}{!unit && <span className="delay-unit"> {t("in Pomodoros")}</span>}</label>
+        <label htmlFor={key}>{label}<SettingInfo name={key} /></label>
         {children}
         <span className="timer-value">
           <input disabled={disabled} id={key} inputMode="numeric" role="spinbutton" aria-label={name}

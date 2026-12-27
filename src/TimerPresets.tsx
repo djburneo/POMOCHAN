@@ -1,28 +1,62 @@
+import SettingInfo from "./SettingInfo"
 import { useText } from "./language"
 import { useRef, useState } from "react"
-import { api, FullState, Preset, PHASES, sameImage, imageUrl } from "./api"
+import { api, FullState, Preset, STAGES, sameImage, imageUrl } from "./api"
 import { fields, matches } from "./TimerControl"
 
-const defaults: Preset[] = [
-  { name: "Quick focus", settings: { sessionMinutes: 0, preparationMinutes: 0, workMinutes: 15, shortBreakMinutes: 3, longBreakMinutes: 10, pomodorosBeforeLongBreak: 4 } },
-  { name: "Classic", settings: { sessionMinutes: 0, preparationMinutes: 0, workMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, pomodorosBeforeLongBreak: 4 } },
-  { name: "Deep work", settings: { sessionMinutes: 0, preparationMinutes: 0, workMinutes: 50, shortBreakMinutes: 10, longBreakMinutes: 30, pomodorosBeforeLongBreak: 3 } },
-]
+import { defaults } from "./routine"
 
 type Action = "Create" | "Manage" | "Rename" | "Update" | "Delete"
 
 type Routine = Pick<FullState, "settings" | "autoStart" | "images">
 
+function PresetSummary({ settings, images, autoStart }: Routine) {
+  const t = useText()
+  const phases = {
+    preparation: ["Preparation", settings.preparationMinutes],
+    work: ["Pomodoro", settings.workMinutes],
+    shortBreak: ["Short break", settings.shortBreakMinutes],
+    longBreak: ["Long break", settings.longBreakMinutes]
+  } as const
+  return <div className="preset-summary">
+    <h3>{t("Routine")}</h3>
+    <dl>
+      {STAGES.map(stage => {
+        const [label, length] = phases[stage]
+        const image = images[stage]
+        return <div key={stage}>
+          <dt>
+            <span className="preset-avatar">
+              {image && length > 0 ? <img src={imageUrl(image)} alt={t("Character")} /> : "-"}
+            </span>
+            {t(label)}
+          </dt>
+          <dd>{length ? length + " min" : t("Off")}</dd>
+        </div>
+      })}
+    </dl>
+    <h3>{t("Session")}</h3>
+    <dl>
+      <div><dt>{t("Rounds before long break")}</dt><dd>{settings.pomodorosBeforeLongBreak}</dd></div>
+    </dl>
+    <h3>{t("Auto start")}</h3>
+    <dl>
+      <div><dt>{t("Pomodoros")}</dt><dd>{t(autoStart.pomodoros ? "On" : "Off")}</dd></div>
+      <div><dt>{t("Breaks")}</dt><dd>{t(autoStart.breaks ? "On" : "Off")}</dd></div>
+    </dl>
+  </div>
+}
+
 function sameRoutine(preset: Preset, draft: Routine) {
   return matches(preset.settings, draft.settings) &&
-    preset.settings.sessionMinutes === draft.settings.sessionMinutes &&
     preset.settings.preparationMinutes === draft.settings.preparationMinutes &&
     preset.autoStart?.pomodoros === draft.autoStart.pomodoros &&
     preset.autoStart.breaks === draft.autoStart.breaks &&
-    PHASES.every(key => sameImage(preset.images?.[key] ?? null, draft.images[key]))
+    STAGES.every(key => sameImage(preset.images?.[key] ?? null, draft.images[key]))
 }
 
-export default function TimerPresets({ draft, valid, presets, select, onChange }: {
+export default function TimerPresets({ choice, draft, valid, presets, select, onChange }: {
+  choice?: string
   draft: Routine
   valid: boolean
   presets: Preset[]
@@ -40,12 +74,13 @@ export default function TimerPresets({ draft, valid, presets, select, onChange }
   const current = presets[index]
   const naming = action === "Create" || action === "Rename"
   const preview = action === "Update" || !current ? draft : current
-  const all = [...defaults, ...presets]
+  const quick = defaults
+  const all = [...quick, ...presets]
   const duplicate = all.some(p => p !== current && p.name.toLowerCase() === name.trim().toLowerCase())
   const matching = all.filter(p => p.images && p.autoStart
     ? sameRoutine(p, draft)
     : matches(p.settings, draft.settings))
-  const selected = matching.find(p => p.name === preferred) ?? matching.find(p => p.images && p.autoStart) ?? matching[0]
+  const selected = matching.find(p => p.name === preferred && p.images) ?? (choice === undefined ? matching.find(p => p.images) ?? matching[0] : matching.find(p => p.name === choice))
 
   function open(i = -1) {
     setIndex(i)
@@ -84,7 +119,7 @@ export default function TimerPresets({ draft, valid, presets, select, onChange }
         aria-pressed={selected === preset} className={selected === preset ? "primary" : ""}
         onClick={() => { setPreferred(name)
           select(custom ? preset : { ...preset, settings: { ...s,
-            sessionMinutes: draft.settings.sessionMinutes, preparationMinutes: draft.settings.preparationMinutes } }) }}>
+            preparationMinutes: draft.settings.preparationMinutes } }) }}>
         {custom ? name : t(name) + " " + s.workMinutes + " / " + s.shortBreakMinutes}
       </button>
     )
@@ -93,14 +128,14 @@ export default function TimerPresets({ draft, valid, presets, select, onChange }
   return (
     <>
       <form id="preset-create" onSubmit={event => { event.preventDefault(); open() }}>
-        <h3>{t("Quick presets")}</h3>
+        <h3>{t("Quick presets")}{!selected && " · " + t("Custom")}<SettingInfo name="presets" /></h3>
         <div className="preset-list">
-          {defaults.map(p => chip(p))}
+          {quick.map(p => chip(p))}
           <button disabled={!valid}>{t("+ New")}</button>
         </div>
       </form>
       {presets.length > 0 && <div>
-        <h3>{t("My presets")}</h3>
+        <h3>{t("My presets")}<SettingInfo name="saved" /></h3>
         <div className="preset-list">
           {presets.map((p, i) => (
             <div className="preset-pair" key={p.name}>
@@ -110,7 +145,7 @@ export default function TimerPresets({ draft, valid, presets, select, onChange }
           ))}
         </div>
       </div>}
-      <dialog ref={dialog} aria-labelledby="preset-heading" onCancel={event => {
+      <dialog className={action === "Create" ? "create-preset" : undefined} ref={dialog} aria-labelledby="preset-heading" onCancel={event => {
         if (busy) event.preventDefault()
       }}>
         <form onSubmit={event => { event.preventDefault(); void confirm() }}>
@@ -121,7 +156,7 @@ export default function TimerPresets({ draft, valid, presets, select, onChange }
           {naming && duplicate && <small role="alert">{t("This name is already in use")}</small>}
           {action === "Update" && <p>{t("Replace the saved values with these settings?")}</p>}
           {action === "Delete" && <p>{t("Remove this preset permanently?")}</p>}
-          <dl>
+          {action === "Create" ? <PresetSummary {...draft} /> : <dl>
             {fields.map(field => {
               const phase = "phase" in field ? field.phase : null
               const image = phase && preview.images?.[phase]
@@ -135,15 +170,16 @@ export default function TimerPresets({ draft, valid, presets, select, onChange }
                 </dd>
               </div>
             })}
-            <div><dt>{t("Session length")}</dt><dd>{preview.settings.sessionMinutes ? preview.settings.sessionMinutes + " min" : t("Unlimited")}</dd></div>
-            <div><dt>{t("Preparation")}</dt><dd>{preview.settings.preparationMinutes} min</dd></div>
+            <div><dt>{t("Preparation")}</dt><dd>
+              {preview.images?.preparation && <img src={imageUrl(preview.images.preparation)} alt={t("Character")} />}
+              {preview.settings.preparationMinutes} min</dd></div>
             {preview.autoStart && (["pomodoros", "breaks"] as const).map(key => (
               <div key={key}>
                 <dt>{t("Auto start " + key)}</dt>
                 <dd>{t(preview.autoStart?.[key] ? "On" : "Off")}</dd>
               </div>
             ))}
-          </dl>
+          </dl>}
           {!preview.images && <p>{t("Timing only. Update to include characters and auto start.")}</p>}
           {error && <small role="alert">{error}</small>}
           <div className="preset-options">

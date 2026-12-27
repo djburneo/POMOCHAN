@@ -15,11 +15,26 @@ export default function DesktopNotice() {
     return () => clearTimeout(timeout)
   }, [notice])
   if (!notice) return null
-  return (
-    <button className={"desktop-notice tone-" + notice.phase} onClick={() => invoke("hide_notice")}>
-      {!notice.minimal && <small>Pomochan · {notice.stamp}</small>}
+  if (notice.style === "Custom") return (
+    <button className={"custom-notification tone-" + notice.phase} onClick={() => invoke("hide_notice")}>
+      <small>Pomochan · {notice.stamp}</small>
       <strong>{notice.title}</strong>
-      {!notice.minimal && <span>{notice.body}</span>}
+      <span>{notice.body}</span>
+    </button>
+  )
+  const minimal = notice.style === "Minimalist"
+  return (
+    <button className="desktop-notice" data-minimal={minimal} onClick={() => invoke("hide_notice")}>
+      {!minimal && <span className="notice-source">
+        <img src="/characters/tomato.svg" alt="" />
+        Pomochan
+        <time>{notice.stamp}</time>
+      </span>}
+      <span className="notice-heading">
+        <strong>{notice.title}</strong>
+        {notice.detail && <span>{notice.detail}</span>}
+      </span>
+      {!minimal && <span className="notice-body">{notice.body}</span>}
     </button>
   )
 }

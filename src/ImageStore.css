@@ -52,6 +52,7 @@
   background: var(--focus);
 }
 
+.phase-dots [data-phase="preparation"] { background: #f6c661 }
 .phase-dots [data-phase="shortBreak"] { background: var(--short) }
 .phase-dots [data-phase="longBreak"] { background: var(--long) }
 

@@ -253,7 +253,7 @@ button.primary:hover {
   min-height: 44px;
 }
 
-.next-chip {
+.phase-character {
   width: min(16cqi, .8em);
   min-width: 0;
   height: 1em;
@@ -290,11 +290,22 @@ button.primary:hover {
   color: #111;
 }
 
+.phase-tabs:has(> :nth-child(4)) {
+  width: min(100%, 520px);
+}
+
+.phase-tabs:has(> :nth-child(4)) button {
+  flex: 1 1 auto;
+  font-size: clamp(.72rem, 3.6cqi, .9rem);
+}
+
 .phase-tabs button[aria-pressed=true],
 [data-theme="dark"] .phase-tabs button[aria-pressed=true]:hover {
   background: #111;
   color: white;
 }
+
+.phase-preparation .round { visibility: hidden }
 
 .round {
   text-align: center;
@@ -385,37 +396,69 @@ button.primary:hover {
 }
 
 .overlay-bubble {
-  max-width: 95%;
+  position: relative;
+  width: fit-content;
+  min-width: 218px;
+  max-width: calc(100% - 40px);
+  flex: none;
+  padding: 14px 38px 13px 17px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 4px 14px #0002;
+}
+
+.overlay-bubble::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translateX(-50%) rotate(45deg);
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-top-left-radius: 3px;
+}
+
+.overlay-bubble p {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 560;
+  line-height: 1.35;
   overflow-wrap: anywhere;
-  text-align: center;
-  flex-shrink: 0;
-  background: var(--ink);
-  color: white;
-  border-radius: 14px;
-  padding: 10px 18px;
+  text-wrap: pretty;
+}
+
+.overlay-meta {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  line-height: 1.25;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  margin-top: 5px;
+  font-size: .82rem;
+  font-weight: 450;
+  color: color-mix(in srgb, var(--ink) 70%, var(--surface));
 }
 
-.overlay-bubble strong {
-  font-size: 1.1rem;
-  letter-spacing: -0.01em;
+.overlay-meta span + span {
+  margin-left: 9px;
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
 }
 
-.overlay-bubble span {
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-.overlay-hint {
-  color: white;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
-  font-size: 0.7rem;
-  font-weight: 600;
+.overlay-close {
+  position: absolute;
+  top: 11px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 0;
+  color: color-mix(in srgb, var(--ink) 62%, var(--surface));
 }
 
 @keyframes pop-in {

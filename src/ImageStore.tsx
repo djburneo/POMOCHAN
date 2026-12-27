@@ -1,7 +1,7 @@
 import { useText } from "./language"
 import { useLayoutEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, BUILTINS, FullState, ImageRef, Messages, Phase, imageUrl, PHASES, PHASE_LABELS, sameImage } from "./api";
+import { api, BUILTINS, FullState, ImageRef, Messages, Stage, imageUrl, STAGES, PHASE_LABELS, sameImage } from "./api";
 import CharacterMessages from "./CharacterMessages";
 import "./ImageStore.css";
 
@@ -16,7 +16,7 @@ interface StoreItem {
 }
 
 interface Props {
-  phase: Phase;
+  phase: Stage;
   close: () => void;
   state: FullState;
   onChange: (state: FullState) => void;
@@ -69,7 +69,7 @@ export default function ImageStore({ phase, close, state, onChange, apply }: Pro
 
   const current = items.find(item => sameImage(item.image, selection));
   const messages = current && (drafts[current.id] ?? current.messages);
-  const valid = !messages || PHASES.every(key => messages[key].trim().length > 0);
+  const valid = !messages || STAGES.every(key => messages[key].trim().length > 0);
 
   function select(image: ImageRef | null) {
     setSelection(image);
@@ -170,7 +170,7 @@ export default function ImageStore({ phase, close, state, onChange, apply }: Pro
                 </button>
                 {visible.map((item) => {
                   const selected = sameImage(item.image, selection);
-                  const assigned = PHASES.filter(key => sameImage(images[key], item.image));
+                  const assigned = STAGES.filter(key => sameImage(images[key], item.image));
                   const description = assigned.map(key => t(PHASE_LABELS[key])).join(", ");
                   return (
                     <button

@@ -1,12 +1,4 @@
-.session-controls {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-  display: grid;
-  gap: 10px;
-  font-size: .88rem;
-}
-
-.session-mode, .session-inputs, .session-line {
+.session-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -14,24 +6,36 @@
   gap: 6px;
 }
 
-.session-mode div, .session-inputs div, .session-inputs label {
+.session-inputs, .session-inputs label {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
+.session-mode {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--bg);
+  border-radius: 24px;
+  gap: 4px;
+  padding: 4px;
+}
+
 .session-mode button {
-  padding: 6px 10px;
-  font-size: .82rem;
+  border: none;
+  padding: 8px 3px;
+  font-size: clamp(.76rem, 4.2cqi, .84rem);
 }
 
 .session-mode button[aria-pressed=true] {
-  background: var(--ink);
   color: var(--surface);
+  background: var(--ink);
 }
 
+.session-inputs { gap: 10px }
+
 .session-inputs input {
-  width: 54px;
+  width: 48px;
   background: var(--bg);
   color: var(--ink);
   border: none;
@@ -106,3 +110,75 @@
 @media (max-width: 760px) {
   .app > .error { order: 2 }
 }
+
+.timer-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.timer-navigation .phase-tabs { min-width: 0 }
+.smart-launch {
+  flex: none;
+  border: 1px solid #1116;
+  background: #ffffff40;
+  color: #111;
+  padding: 9px 13px;
+  font-size: .85rem;
+}
+@container (max-width: 475px) {
+  .timer-navigation { flex-direction: column; gap: 6px }
+  .smart-launch { padding: 6px 12px; font-size: .8rem }
+}
+
+.smart-progress {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  font-size: .9rem;
+}
+.smart-progress strong { font-size: 1rem }
+.smart-dialog {
+  width: min(396px, 100vw - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--ink);
+  background: var(--surface);
+  padding: clamp(14px, 4vw, 22px);
+  font-size: .9rem;
+}
+.smart-dialog::backdrop { background: #1117 }
+.smart-dialog form { display: grid; gap: 15px }
+.smart-dialog h2 { font-size: 1.15rem; margin: 0 }
+.smart-dialog p { font-size: .84rem; margin: 0 }
+.smart-dialog footer { display: flex; gap: 8px }
+.smart-dialog footer .primary { flex: 1 }
+.smart-dialog button:disabled { opacity: .45; cursor: default }
+.smart-plan {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: .86rem;
+  font-variant-numeric: tabular-nums;
+}
+.smart-plan [data-phase=work] { --segment: var(--focus) }
+.smart-plan [data-phase=shortBreak] { --segment: var(--short) }
+.smart-plan [data-phase=longBreak] { --segment: #8470bd }
+.smart-plan .rail { margin: 0 }
+.smart-plan .rail i { background: var(--segment); height: 7px }
+.smart-plan .rail b { display: none }
+.smart-plan .session-line [data-phase]::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--segment);
+  margin-right: 7px;
+}
+.smart-totals { border-top: 1px solid var(--line); padding-top: 10px; font-size: .8rem }

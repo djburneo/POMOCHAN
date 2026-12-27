@@ -1,3 +1,4 @@
+import BreakScreen from "./BreakScreen"
 import React from "react"
 import ReactDOM from "react-dom/client"
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow"
@@ -17,7 +18,7 @@ function Root() {
   const { prefs, save } = usePreferences()
   return (
     <Language.Provider value={prefs.language}>
-      {label === "notice" ? <DesktopNotice /> : label === "overlay" ? <Overlay /> : <App prefs={prefs} save={save} />}
+      {label.startsWith("break-") ? <BreakScreen /> : label === "notice" ? <DesktopNotice /> : label === "overlay" ? <Overlay /> : <App prefs={prefs} save={save} />}
     </Language.Provider>
   )
 }

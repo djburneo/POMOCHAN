@@ -1,3 +1,4 @@
+mod breaks;
 mod config;
 mod timer;
 
@@ -9,14 +10,16 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
-use timer::{AutoStart, Phase, Settings, Snapshot, Status, Timer};
+use timer::{Pace, AutoStart, Phase, Settings, Snapshot, Status, Timer};
 
 const OVERLAY: &str = "overlay";
 const ALLOWED_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
 
 struct AppState {
+    protection: Option<(Instant, u64)>,
     config: Config,
     timer: Timer,
+    regular: Option<Timer>,
     config_path: PathBuf,
     images_dir: PathBuf,
     overlay: Option<OverlayPayload>,
@@ -36,6 +39,7 @@ struct OverlayPayload {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FullState {
+    fullscreen_breaks: bool,
     auto_start: AutoStart,
     timer: Snapshot,
     settings: Settings,
@@ -52,8 +56,28 @@ fn lock(state: &Shared) -> MutexGuard<'_, AppState> {
 }
 
 impl AppState {
+    fn begin_smart(&mut self, timer: Timer, now: Instant) -> Result<(), String> {
+        if self.regular.is_some() {
+            return Err("Smart Session is already active".into());
+        }
+        self.timer.pause(now);
+        self.regular = Some(std::mem::replace(&mut self.timer, timer));
+        self.timer.start(now);
+        Ok(())
+    }
+
+    fn reset(&mut self) {
+        if let Some(regular) = self.regular.take() {
+            self.timer = regular;
+            self.overlay = None;
+        } else {
+            self.timer.reset(&self.config.settings);
+        }
+    }
+
     fn full(&self) -> FullState {
         FullState {
+            fullscreen_breaks: self.config.fullscreen_breaks,
             auto_start: self.config.auto_start,
             timer: self.timer.snapshot(Instant::now()),
             settings: self.config.settings.clone(),
@@ -65,7 +89,9 @@ impl AppState {
     }
 
     fn payload_for(&mut self, phase: Phase) -> Option<OverlayPayload> {
-        if self.timer.status() == Status::Complete {
+        if self.timer.status() == Status::Complete
+            || (self.config.fullscreen_breaks && matches!(phase, Phase::ShortBreak | Phase::LongBreak))
+        {
             self.overlay = None;
             return None;
         }
@@ -188,15 +214,29 @@ fn spawn_ticker(app: AppHandle) {
 }
 
 #[tauri::command]
-fn preview_plan(settings: Settings, state: State<'_, Shared>) -> Snapshot {
-    let mut timer = lock(&state).timer.clone();
-    timer.configure(&settings.clamped());
-    timer.snapshot(Instant::now())
+fn get_state(state: State<'_, Shared>) -> FullState {
+    lock(&state).full()
 }
 
 #[tauri::command]
-fn get_state(state: State<'_, Shared>) -> FullState {
-    lock(&state).full()
+fn smart_plan(minutes: u32, pace: Pace) -> Result<Snapshot, String> {
+    Ok(Timer::smart(minutes, pace)?.snapshot(Instant::now()))
+}
+
+#[tauri::command]
+fn start_smart(app: AppHandle, state: State<'_, Shared>, minutes: u32, pace: Pace) -> Result<FullState, String> {
+    let timer = Timer::smart(minutes, pace)?;
+    let (full, payload) = {
+        let mut s = lock(&state);
+        s.begin_smart(timer, Instant::now())?;
+        let payload = s.payload_for(Phase::Work);
+        (s.full(), payload)
+    };
+    notify_timer(&app, "start", &full.timer);
+    if let Some(payload) = payload {
+        show_overlay(&app, payload);
+    }
+    Ok(full)
 }
 
 #[tauri::command]
@@ -226,11 +266,17 @@ fn pause_timer(state: State<'_, Shared>) -> FullState {
 }
 
 #[tauri::command]
-fn reset_timer(state: State<'_, Shared>) -> FullState {
-    let mut guard = lock(&state);
-    let s = &mut *guard;
-    s.timer.reset(&s.config.settings);
-    s.full()
+fn reset_timer(app: AppHandle, state: State<'_, Shared>) -> FullState {
+    let (full, ended_smart) = {
+        let mut s = lock(&state);
+        let ended_smart = s.regular.is_some();
+        s.reset();
+        (s.full(), ended_smart)
+    };
+    if ended_smart {
+        hide_overlay(app);
+    }
+    full
 }
 
 #[tauri::command]
@@ -243,13 +289,25 @@ fn select_phase(phase: Phase, state: State<'_, Shared>) -> FullState {
 
 #[tauri::command]
 fn skip_phase(app: AppHandle, state: State<'_, Shared>) -> FullState {
+    advance_phase(app, state, None)
+}
+
+fn advance_phase(app: AppHandle, state: State<'_, Shared>, source: Option<&str>) -> FullState {
     let (full, payload) = {
         let mut guard = lock(&state);
         let s = &mut *guard;
-        let phase = s.timer.skip(&s.config.settings, s.config.auto_start, Instant::now());
+        if source.is_some_and(|label| !breaks::current(s, label)) {
+            return s.full();
+        }
+        let phase = if source.is_some() {
+            s.timer.end_break(&s.config.settings, s.config.auto_start, Instant::now())
+        } else {
+            s.timer.skip(&s.config.settings, s.config.auto_start, Instant::now())
+        };
         let payload = s.payload_for(phase);
         (s.full(), payload)
     };
+    broadcast(&app, full.timer.clone());
     if let Some(payload) = payload {
         show_overlay(&app, payload);
     } else {
@@ -267,6 +325,7 @@ fn save_presets(mut presets: Vec<Preset>, state: State<'_, Shared>) -> Result<Fu
         if preset.name.is_empty() || !names.insert(preset.name.to_lowercase()) {
             return Err("Choose a unique preset name".into());
         }
+        preset.settings.session_minutes = 0;
         preset.settings = preset.settings.clone().clamped();
     }
     let mut config = s.config.clone();
@@ -278,6 +337,7 @@ fn save_presets(mut presets: Vec<Preset>, state: State<'_, Shared>) -> Result<Fu
 
 #[tauri::command]
 fn save_settings(
+    fullscreen_breaks: bool,
     settings: Settings,
     auto_start: AutoStart,
     images: Images,
@@ -287,7 +347,8 @@ fn save_settings(
     let mut guard = lock(&state);
     let s = &mut *guard;
     let mut config = s.config.clone();
-    config.settings = settings.clamped();
+    config.settings = Settings { session_minutes: 0, ..settings }.clamped();
+    config.fullscreen_breaks = fullscreen_breaks;
     config.auto_start = auto_start;
     config.images = images;
     for (path, mut messages) in edits {
@@ -296,8 +357,8 @@ fn save_settings(
             .ok_or("Character not found")?.messages = messages;
     }
     config::save(&s.config_path, &config)?;
+    s.regular.as_mut().unwrap_or(&mut s.timer).apply_settings(&s.config.settings, &config.settings);
     s.config = config;
-    s.timer.configure(&s.config.settings);
     Ok(s.full())
 }
 
@@ -383,11 +444,14 @@ pub fn run() {
             app.manage::<Shared>(Mutex::new(AppState {
                 config,
                 timer,
+                protection: None,
+                regular: None,
                 config_path,
                 images_dir,
                 overlay: None,
             }));
             spawn_ticker(app.handle().clone());
+            breaks::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -396,10 +460,13 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            breaks::break_ready,
+            breaks::end_break,
             get_state,
-            preview_plan,
             show_notice,
             hide_notice,
+            smart_plan,
+            start_smart,
             start_timer,
             pause_timer,
             reset_timer,
@@ -422,10 +489,86 @@ mod assignment_tests {
     use super::*;
 
     #[test]
+    fn smart_session_restores_regular_progress_and_settings() {
+        let mut config = Config::default();
+        config.settings.preparation_minutes = 5;
+        let mut state = AppState {
+            protection: None,
+            regular: None,
+            timer: Timer::new(&config.settings),
+            config: config.clone(),
+            config_path: PathBuf::new(),
+            images_dir: PathBuf::new(),
+            overlay: None,
+        };
+        let now = Instant::now();
+        state.timer.start(now);
+        let later = now + std::time::Duration::from_secs(45);
+        state.begin_smart(Timer::smart(240, Pace::Gentle).unwrap(), later).unwrap();
+        assert!(state.timer.is_running());
+        assert_eq!(state.timer.phase(), Phase::Work);
+        assert!(state.begin_smart(Timer::smart(60, Pace::Intensive).unwrap(), later).is_err());
+        state.timer.skip(&config.settings, config.auto_start, later);
+        state.reset();
+        assert_eq!(state.config, config);
+        assert_eq!(state.timer.phase(), Phase::Preparation);
+        assert_eq!(state.timer.status(), Status::Paused);
+        assert_eq!(state.timer.remaining(later).as_secs(), 255);
+    }
+
+    #[test]
+    fn protection_only_applies_to_running_breaks_and_rejects_stale_exits() {
+        let config = Config::default();
+        let mut state = AppState {
+            protection: None,
+            regular: None,
+            timer: Timer::new(&config.settings),
+            config,
+            config_path: PathBuf::new(),
+            images_dir: PathBuf::new(),
+            overlay: None,
+        };
+        let now = Instant::now();
+        let settings = state.config.settings.clone();
+        let auto = state.config.auto_start;
+        state.timer.start(now);
+        assert!(state.timer.break_deadline().is_none());
+        for phase in [Phase::ShortBreak, Phase::LongBreak] {
+            state.timer.select_phase(&settings, phase);
+            assert!(state.timer.break_deadline().is_none());
+            state.timer.start(now);
+            state.protection = Some((state.timer.break_deadline().unwrap(), 2));
+            assert!(!breaks::current(&state, "break-2-0"));
+            state.config.fullscreen_breaks = true;
+            assert!(state.payload_for(phase).is_none());
+            assert!(breaks::current(&state, "break-2-0"));
+            assert!(breaks::current(&state, "break-2-1"));
+            assert!(!breaks::current(&state, "break-1-0"));
+            state.timer.pause(now);
+            assert!(!breaks::current(&state, "break-2-0"));
+            state.timer.start(now);
+            assert_eq!(state.timer.end_break(&settings, auto, now), Phase::Work);
+            assert_eq!(state.timer.status(), Status::Ready);
+            assert!(!breaks::current(&state, "break-2-1"));
+            state.config.fullscreen_breaks = false;
+        }
+        state.config.fullscreen_breaks = true;
+        state.begin_smart(Timer::smart(120, Pace::Balanced).unwrap(), now).unwrap();
+        state.timer.skip(&settings, auto, now);
+        state.protection = Some((state.timer.break_deadline().unwrap(), 3));
+        assert!(breaks::current(&state, "break-3-0"));
+        assert_eq!(state.timer.end_break(&settings, auto, now), Phase::Work);
+        assert!(state.timer.is_running());
+        assert!(!breaks::current(&state, "break-3-0"));
+    }
+
+    #[test]
     fn unassigned_break_still_runs_without_popup() {
         let mut config = Config::default();
         config.images.short_break = None;
         let mut state = AppState {
+            protection: None,
+            regular: None,
             timer: Timer::new(&config.settings),
             config,
             config_path: PathBuf::new(),

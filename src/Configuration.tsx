@@ -1,9 +1,10 @@
+import SettingInfo from "./SettingInfo"
 import About from "./About"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { PHASES, type Snapshot } from "./api"
 import { Preferences, sendNotice, timestamp } from "./preferences"
 import { sample, sounds } from "./sounds"
-import { translate } from "./language"
+import { Language, translate } from "./language"
 
 const zones = ["System", "UTC", ...Intl.supportedValuesOf("timeZone").filter(zone => zone !== "UTC")]
 const labels = {
@@ -20,16 +21,20 @@ interface Props {
   children: React.ReactNode
   busy: boolean
   valid: boolean
-  save: (p: Preferences) => Promise<void>
+  fullscreenBreaks: boolean
+  timerChanged: boolean
+  save: (p: Preferences, fullscreen: boolean) => Promise<void>
 }
 
-export default function Configuration({ prefs, timer, close, save, children, busy, valid }: Props) {
+export default function Configuration({ fullscreenBreaks, timerChanged, prefs, timer, close, save, children, busy, valid }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [tab, setTab] = useState("Timer")
   const [p, set] = useState(prefs)
+  const [fullscreen, setFullscreen] = useState(fullscreenBreaks)
   const [error, setError] = useState("")
   const [stamp, setStamp] = useState(timestamp(p))
   const t = translate(p.language)
+  const dirty = fullscreen !== fullscreenBreaks || timerChanged || JSON.stringify(p) !== JSON.stringify(prefs)
   const invalid = p.style === "Custom" && PHASES.some(key => !p.messages[key].trim())
   useLayoutEffect(() => {
     const el = dialog.current!
@@ -42,10 +47,10 @@ export default function Configuration({ prefs, timer, close, save, children, bus
     return () => clearInterval(id)
   }, [p])
 
-  function choose(key: keyof Preferences, options: string[], label: string, hint = "") {
+  function choose(key: Exclude<keyof Preferences, "messages">, options: string[], label: string, hint = "") {
     return (
       <label className="pref-row">
-        <span>{t(label)}{hint && <small>{t(hint)}</small>}</span>
+        <span>{t(label)}<SettingInfo name={key} />{hint && <small>{t(hint)}</small>}</span>
         <select aria-label={t(label)} value={String(p[key])} onChange={event => {
           const value = event.target.value
           set({ ...p, [key]: key === "seconds" ? Number(value) : value })
@@ -61,8 +66,8 @@ export default function Configuration({ prefs, timer, close, save, children, bus
   }
 
   function toggle(key: "desktop" | "minute", label: string) {
-    return <label className="pref-row">{t(label)}
-      <input role="switch" type="checkbox" checked={p[key]} disabled={key === "minute" && !p.desktop}
+    return <label className="pref-row"><span>{t(label)}<SettingInfo name={key} /></span>
+      <input role="switch" aria-label={t(label)} type="checkbox" checked={p[key]} disabled={key === "minute" && !p.desktop}
         onChange={event => set({ ...p, [key]: event.target.checked })} />
     </label>
   }
@@ -90,8 +95,18 @@ export default function Configuration({ prefs, timer, close, save, children, bus
         {["Timer", "Notifications", "Application"].map(name =>
           <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{t(name)}</button>)}
       </div>
+      <Language.Provider value={p.language}>
       <div className="config-body" key={tab}>
         {tab === "Timer" ? children : tab === "Application" ? <>
+          <label className="pref-row">
+            <span>{t("Break protection")}<SettingInfo name="protection" /></span>
+            <select aria-label={t("Break protection")} value={fullscreen ? "Fullscreen" : "Reminder"}
+              onChange={event => setFullscreen(event.target.value === "Fullscreen")}>
+              <option value="Reminder">{t("Reminder")}</option>
+              <option value="Fullscreen">{t("Fullscreen")}</option>
+            </select>
+          </label>
+          {fullscreen && !fullscreenBreaks && <small>{t("This covers every screen during breaks. Hold Escape for 3 seconds to skip.")}</small>}
           {choose("theme", ["Light", "Dark", "System", "Auto"], "Color theme",
             p.theme === "Auto" ? "Light from 7 AM to 7 PM in your selected time zone" : "")}
           {choose("language", ["English", "Español"], "Language")}
@@ -100,7 +115,7 @@ export default function Configuration({ prefs, timer, close, save, children, bus
           {choose("clock", ["12", "24"], "Time format")}
           <div className="stamp"><small>{t("Notification timestamp")}</small><strong>{stamp}</strong></div>
         </> : <>
-          <label className="volume">{t("Volume")} <output>{p.volume}%</output>
+          <label className="volume"><span>{t("Volume")}<SettingInfo name="volume" /></span> <output>{p.volume}%</output>
             <input type="range" aria-label={t("Volume")} min={0} max={100} value={p.volume}
               onChange={event => {
                 const volume = event.target.valueAsNumber
@@ -121,8 +136,8 @@ export default function Configuration({ prefs, timer, close, save, children, bus
           {choose("style", ["Default", "Custom", "Minimalist"], "Notification style")}
           {p.style === "Custom" && PHASES.map(key => (
             <label className="custom-notice" key={key}>
-              {t({ work: "Pomodoro", shortBreak: "Short break", longBreak: "Long break" }[key])}
-              <input required maxLength={80} value={p.messages[key]} aria-invalid={!p.messages[key].trim()}
+              <span>{t({ work: "Pomodoro", shortBreak: "Short break", longBreak: "Long break" }[key])}<SettingInfo name="message" /></span>
+              <input aria-label={t({ work: "Pomodoro", shortBreak: "Short break", longBreak: "Long break" }[key])} required maxLength={80} value={p.messages[key]} aria-invalid={!p.messages[key].trim()}
                 onChange={event => set({ ...p, messages: { ...p.messages, [key]: event.target.value } })} />
             </label>
           ))}
@@ -130,13 +145,14 @@ export default function Configuration({ prefs, timer, close, save, children, bus
         </>}
         {tab === "Application" && <About language={p.language} />}
       </div>
+      </Language.Provider>
       {invalid && <small role="alert">{t("Enter all three notification messages")}</small>}
       {error && <small role="alert">{error}</small>}
       <footer>
         <button onClick={close}>{t("Cancel")}</button>
-        <button className="primary" disabled={invalid || !valid || busy} onClick={async () => {
+        <button className="primary" disabled={!dirty || invalid || !valid || busy} onClick={async () => {
           try {
-            await save(p)
+            await save(p, fullscreen)
             close()
           } catch (e) {
             setError(String(e))

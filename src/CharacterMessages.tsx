@@ -1,8 +1,8 @@
 import { useText } from "./language"
-import { Messages, Phase, PHASE_LABELS, PHASES } from "./api"
+import { Messages, Stage, PHASE_LABELS, STAGES } from "./api"
 
 interface Props {
-  phase: Phase
+  phase: Stage
   name: string
   messages: Messages
   custom: boolean
@@ -22,7 +22,7 @@ export default function CharacterMessages({ phase, name, messages, custom, busy,
       </header>
       {custom && <small>{t("Messages are shared wherever you use this character.")}</small>}
       <div className="message-list">
-        {PHASES.map(key => (
+        {STAGES.map(key => (
           <div key={key} className="character-line" data-active={phase === key ? key : undefined}
             aria-current={phase === key}>
             <strong>{t(PHASE_LABELS[key])}</strong>

@@ -13,6 +13,7 @@ pub enum ImageRef {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Images {
+    pub preparation: Option<ImageRef>,
     pub work: Option<ImageRef>,
     pub short_break: Option<ImageRef>,
     pub long_break: Option<ImageRef>,
@@ -21,6 +22,7 @@ pub struct Images {
 impl Default for Images {
     fn default() -> Self {
         Self {
+            preparation: None,
             work: Some(ImageRef::Builtin("tomato".into())),
             short_break: Some(ImageRef::Builtin("onigiri".into())),
             long_break: Some(ImageRef::Builtin("sleepy-cat".into())),
@@ -32,7 +34,7 @@ impl Images {
     pub fn get(&self, phase: Phase) -> &Option<ImageRef> {
         match phase {
             Phase::Work => &self.work,
-            Phase::Preparation => &None,
+            Phase::Preparation => &self.preparation,
             Phase::ShortBreak => &self.short_break,
             Phase::LongBreak => &self.long_break,
         }
@@ -41,7 +43,7 @@ impl Images {
     pub fn set(&mut self, phase: Phase, image: Option<ImageRef>) -> Option<ImageRef> {
         let slot = match phase {
             Phase::Work => &mut self.work,
-            Phase::Preparation => return None,
+            Phase::Preparation => &mut self.preparation,
             Phase::ShortBreak => &mut self.short_break,
             Phase::LongBreak => &mut self.long_break,
         };
@@ -61,15 +63,21 @@ pub struct Preset {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Messages {
+    #[serde(default = "preparation_message")]
+    pub preparation: String,
     pub work: String,
     pub short_break: String,
     pub long_break: String,
 }
 
+fn preparation_message() -> String {
+    "Let's get ready!".into()
+}
+
 impl Messages {
     pub fn get(&self, phase: Phase) -> &str {
         match phase {
-            Phase::Preparation => "Preparation",
+            Phase::Preparation => &self.preparation,
             Phase::Work => &self.work,
             Phase::ShortBreak => &self.short_break,
             Phase::LongBreak => &self.long_break,
@@ -77,7 +85,7 @@ impl Messages {
     }
 
     pub fn validate(&mut self) -> Result<(), String> {
-        for line in [&mut self.work, &mut self.short_break, &mut self.long_break] {
+        for line in [&mut self.preparation, &mut self.work, &mut self.short_break, &mut self.long_break] {
             *line = line.trim().to_owned();
             if line.is_empty() || line.chars().count() > 100 {
                 return Err("Use 1 to 100 characters per message".into());
@@ -104,6 +112,7 @@ impl Character {
                 .to_string_lossy()
                 .into_owned(),
             messages: Messages {
+                preparation: preparation_message(),
                 work: "Let's focus!".into(),
                 short_break: "Time to rest a little!".into(),
                 long_break: "Great job! Take a long break!".into(),
@@ -115,6 +124,7 @@ impl Character {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
+    pub fullscreen_breaks: bool,
     pub auto_start: AutoStart,
     pub settings: Settings,
     pub images: Images,
@@ -122,7 +132,7 @@ pub struct Config {
     pub characters: Vec<Character>,
 }
 
-const PHASES: [Phase; 3] = [Phase::Work, Phase::ShortBreak, Phase::LongBreak];
+const PHASES: [Phase; 4] = [Phase::Preparation, Phase::Work, Phase::ShortBreak, Phase::LongBreak];
 
 impl Config {
     pub fn character(&self, path: &str) -> Option<&Character> {
@@ -172,8 +182,10 @@ pub fn load(path: &Path) -> Config {
         .and_then(|text| serde_json::from_str::<Config>(&text).ok())
         .map(|mut config| {
             config.restore_uploads();
+            config.settings.session_minutes = 0;
             config.settings = config.settings.clamped();
             for preset in &mut config.presets {
+                preset.settings.session_minutes = 0;
                 preset.settings = preset.settings.clone().clamped();
             }
             config
@@ -234,6 +246,7 @@ mod tests {
         let image = Some(ImageRef::Custom("cat.png".into()));
         config.characters.push(Character::new("cat.png".into(), Path::new("cat.png")));
         let images = Images {
+            preparation: image.clone(),
             work: image.clone(),
             short_break: Images::default().short_break,
             long_break: image,
@@ -252,8 +265,20 @@ mod tests {
         assert_eq!(preset.auto_start, Some(auto));
         let images = preset.images.as_ref().unwrap();
         assert_eq!(images.work, None);
+        assert_eq!(images.preparation, None);
         assert_eq!(images.long_break, None);
         assert_eq!(images.short_break, Images::default().short_break);
+    }
+
+    #[test]
+    fn existing_characters_gain_a_preparation_message() {
+        let mut messages: Messages = serde_json::from_str(
+            r#"{"work":"Focus","shortBreak":"Rest","longBreak":"Relax"}"#
+        ).unwrap();
+        assert_eq!(messages.get(Phase::Work), "Focus");
+        assert_eq!(messages.get(Phase::Preparation), preparation_message());
+        messages.preparation = " ".into();
+        assert!(messages.validate().is_err());
     }
 
     #[test]
