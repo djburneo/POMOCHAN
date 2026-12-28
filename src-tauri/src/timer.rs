@@ -172,6 +172,15 @@ impl Timer {
             pomodoros_before_long_break: rounds,
         });
         timer.pace = Some(pace);
+        let planned: u64 = timer.plan.iter().map(|item| item.seconds).sum();
+        let unused = (timer.budget.saturating_sub(planned) / 60) as usize;
+        let rounds = timer.plan.iter().filter(|item| item.phase == Phase::Work).count();
+        if unused <= rounds {
+            for item in timer.plan.iter_mut().filter(|item| item.phase == Phase::Work).take(unused) {
+                item.seconds += 60;
+            }
+            timer.load_phase();
+        }
         Ok(timer)
     }
 
@@ -316,7 +325,7 @@ impl Timer {
         if matches!(self.status, Status::Running | Status::Complete) {
             return false;
         }
-        let fresh = self.status == Status::Idle;
+        let fresh = matches!(self.status, Status::Idle | Status::Ready);
         self.status = Status::Running;
         self.ends_at = Some(now + self.remaining);
         fresh
@@ -386,11 +395,11 @@ impl Timer {
         self.load_phase();
         self.status = Status::Ready;
         let automatic = if self.phase() == Phase::Work {
-            auto.pomodoros
+            auto.pomodoros && self.pace.is_none()
         } else {
-            auto.breaks
+            auto.breaks || self.pace.is_some()
         };
-        if automatic || self.pace.is_some() {
+        if automatic {
             self.start(now);
         }
         self.phase()
@@ -499,6 +508,27 @@ mod tests {
     }
 
     #[test]
+    fn starting_a_waiting_phase_is_fresh() {
+        let s = settings();
+        let now = Instant::now();
+        let mut timer = Timer::new(&s);
+        timer.select_phase(&s, Phase::ShortBreak);
+        timer.select_phase(&s, Phase::Work);
+        assert_eq!(timer.status(), Status::Ready);
+        assert!(timer.start(now));
+        timer.pause(now);
+        assert!(!timer.start(now));
+        for mut timer in [Timer::new(&s), Timer::smart(120, Pace::Balanced).unwrap()] {
+            timer.start(now);
+            timer.skip(&s, AutoStart::default(), now);
+            timer.skip(&s, AutoStart::default(), now);
+            assert_eq!(timer.phase(), Phase::Work);
+            assert_eq!(timer.status(), Status::Ready);
+            assert!(timer.start(now));
+        }
+    }
+
+    #[test]
     fn first_start_is_fresh_resume_is_not() {
         let mut t = Timer::new(&settings());
         let now = Instant::now();
@@ -581,7 +611,7 @@ mod tests {
                         now += Duration::from_secs(5000);
                         assert_eq!(t.tick(&s, auto, now), None);
                         assert_eq!(t.remaining(now), s.duration(phase));
-                        assert!(!t.start(now));
+                        assert!(t.start(now));
                         assert!(t.is_running());
                         assert!(!t.snapshot(now).waiting);
                     }
@@ -796,7 +826,7 @@ mod tests {
                 let timer = Timer::smart(minutes, pace).unwrap();
                 assert_eq!(timer.phase(), Phase::Work);
                 assert_eq!(timer.plan.last().unwrap().phase, Phase::Work);
-                assert!(timer.plan.iter().all(|item| (60..=3600).contains(&item.seconds)));
+                assert!(timer.plan.iter().all(|item| (60..=3660).contains(&item.seconds)));
                 assert!(timer.plan.iter().map(|item| item.seconds).sum::<u64>() <= u64::from(minutes) * 60);
                 if minutes > 60 {
                     assert!(timer.plan.len() >= 3);
@@ -808,7 +838,31 @@ mod tests {
     }
 
     #[test]
-    fn smart_advances_automatically_and_stays_inside_the_plan() {
+    fn smart_gives_spare_minutes_to_the_first_pomodoros() {
+        let timer = Timer::smart(120, Pace::Balanced).unwrap();
+        let focus: Vec<u64> = timer.plan.iter().filter(|item| item.phase == Phase::Work)
+            .map(|item| item.seconds / 60).collect();
+        assert_eq!(focus, [27, 26, 26, 26]);
+        assert_eq!(timer.total.as_secs(), 27 * 60);
+        assert_eq!(timer.remaining, timer.total);
+        let mut inexact = 0;
+        for pace in [Pace::Gentle, Pace::Balanced, Pace::Intensive] {
+            for minutes in 1..=1440 {
+                let timer = Timer::smart(minutes, pace).unwrap();
+                let planned: u64 = timer.plan.iter().map(|item| item.seconds).sum();
+                if planned != u64::from(minutes) * 60 {
+                    inexact += 1;
+                }
+            }
+        }
+        assert_eq!(inexact, 23);
+        let awkward = Timer::smart(40, Pace::Balanced).unwrap();
+        assert_eq!(awkward.plan.len(), 1);
+        assert_eq!(awkward.total.as_secs(), 30 * 60);
+    }
+
+    #[test]
+    fn smart_starts_only_breaks_automatically_and_stays_inside_the_plan() {
         let mut timer = Timer::smart(120, Pace::Balanced).unwrap();
         let now = Instant::now();
         let s = settings();
@@ -819,8 +873,15 @@ mod tests {
         timer.tick(&s, auto, now + timer.total);
         assert_eq!(timer.phase(), Phase::ShortBreak);
         assert!(timer.is_running());
-        for _ in 1..timer.plan.len() {
+        let auto = AutoStart { pomodoros: true, breaks: false };
+        timer.tick(&s, auto, now + timer.total + Duration::from_secs(3600));
+        assert_eq!(timer.phase(), Phase::Work);
+        assert_eq!(timer.status(), Status::Ready);
+        while timer.status() != Status::Complete {
             timer.skip(&s, auto, now);
+            if timer.status() != Status::Complete {
+                assert_eq!(timer.is_running(), timer.phase() != Phase::Work);
+            }
         }
         assert_eq!(timer.status(), Status::Complete);
         assert_eq!(timer.completed, 1);

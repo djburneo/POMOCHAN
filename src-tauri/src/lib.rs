@@ -89,7 +89,7 @@ impl AppState {
     }
 
     fn payload_for(&mut self, phase: Phase) -> Option<OverlayPayload> {
-        if self.timer.status() == Status::Complete
+        if !self.timer.is_running()
             || (self.config.fullscreen_breaks && matches!(phase, Phase::ShortBreak | Phase::LongBreak))
         {
             self.overlay = None;
@@ -232,7 +232,6 @@ fn start_smart(app: AppHandle, state: State<'_, Shared>, minutes: u32, pace: Pac
         let payload = s.payload_for(Phase::Work);
         (s.full(), payload)
     };
-    notify_timer(&app, "start", &full.timer);
     if let Some(payload) = payload {
         show_overlay(&app, payload);
     }
@@ -241,17 +240,13 @@ fn start_smart(app: AppHandle, state: State<'_, Shared>, minutes: u32, pace: Pac
 
 #[tauri::command]
 fn start_timer(app: AppHandle, state: State<'_, Shared>) -> FullState {
-    let (full, payload, announce) = {
+    let (full, payload) = {
         let mut s = lock(&state);
-        let waiting = s.timer.status() == Status::Ready;
         let fresh = s.timer.start(Instant::now());
         let phase = s.timer.phase();
         let payload = if fresh { s.payload_for(phase) } else { None };
-        (s.full(), payload, fresh || waiting)
+        (s.full(), payload)
     };
-    if announce {
-        notify_timer(&app, "start", &full.timer);
-    }
     if let Some(payload) = payload {
         show_overlay(&app, payload);
     }
@@ -558,7 +553,7 @@ mod assignment_tests {
         state.protection = Some((state.timer.break_deadline().unwrap(), 3));
         assert!(breaks::current(&state, "break-3-0"));
         assert_eq!(state.timer.end_break(&settings, auto, now), Phase::Work);
-        assert!(state.timer.is_running());
+        assert_eq!(state.timer.status(), Status::Ready);
         assert!(!breaks::current(&state, "break-3-0"));
     }
 
@@ -575,11 +570,19 @@ mod assignment_tests {
             images_dir: PathBuf::new(),
             overlay: None,
         };
+        assert!(state.payload_for(Phase::Work).is_none());
+        state.timer.start(Instant::now());
         assert!(state.payload_for(Phase::Work).is_some());
         let phase = state.timer.skip(&state.config.settings, state.config.auto_start, Instant::now());
         assert_eq!(phase, Phase::ShortBreak);
         assert!(state.timer.is_running());
         assert!(state.payload_for(phase).is_none());
         assert!(state.overlay.is_none());
+        let phase = state.timer.skip(&state.config.settings, state.config.auto_start, Instant::now());
+        assert_eq!(phase, Phase::Work);
+        assert_eq!(state.timer.status(), Status::Ready);
+        assert!(state.payload_for(phase).is_none());
+        assert!(state.timer.start(Instant::now()));
+        assert!(state.payload_for(phase).is_some());
     }
 }

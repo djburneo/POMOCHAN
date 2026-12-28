@@ -65,9 +65,9 @@ export default function Configuration({ fullscreenBreaks, timerChanged, prefs, t
     )
   }
 
-  function toggle(key: "desktop" | "minute", label: string) {
+  function toggle(key: "desktop" | "minuteReminder", label: string) {
     return <label className="pref-row"><span>{t(label)}<SettingInfo name={key} /></span>
-      <input role="switch" aria-label={t(label)} type="checkbox" checked={p[key]} disabled={key === "minute" && !p.desktop}
+      <input role="switch" aria-label={t(label)} type="checkbox" checked={p[key]} disabled={key === "minuteReminder" && !p.desktop}
         onChange={event => set({ ...p, [key]: event.target.checked })} />
     </label>
   }
@@ -131,7 +131,7 @@ export default function Configuration({ fullscreenBreaks, timerChanged, prefs, t
             </div>
           ))}
           {toggle("desktop", "Desktop notifications")}
-          {toggle("minute", "Notify with one minute left")}
+          {toggle("minuteReminder", "Notify with one minute left")}
           {choose("seconds", ["3", "5", "10", "15", "30"], "Hide notifications after")}
           {choose("style", ["Default", "Custom", "Minimalist"], "Notification style")}
           {p.style === "Custom" && PHASES.map(key => (

@@ -127,7 +127,7 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
   return (
     <div className="shell">
       <TitleBar onSettings={() => showSettings(true)} timerOpen={timerOpen} onToggleTimer={() => setTimerOpen(!timerOpen)} />
-      {planning && <SessionControls busy={busy} running={timer.running} close={() => plan(false)}
+      {planning && <SessionControls prefs={prefs} busy={busy} running={timer.running} close={() => plan(false)}
         start={async (minutes, pace) => {
           setBusy(true)
           try {

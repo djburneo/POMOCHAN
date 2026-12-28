@@ -257,6 +257,7 @@ button.primary:hover {
   width: min(16cqi, .8em);
   min-width: 0;
   height: 1em;
+  margin-left: clamp(24px, .3em, 72px);
   align-self: center;
   object-fit: contain;
 }
@@ -342,6 +343,24 @@ button.primary:hover {
   margin-top: 10px;
 }
 
+@container (max-width: 620px) {
+  .time:has(.phase-character) {
+    flex-wrap: wrap;
+    row-gap: clamp(10px, 3vh, 28px);
+  }
+
+  .time:has(.phase-character) sup {
+    width: 0;
+  }
+
+  .time .phase-character {
+    flex: 0 0 100%;
+    width: 100%;
+    height: clamp(56px, 100dvh - 330px - 1em, min(50cqi, 2em));
+    margin-left: 0;
+  }
+}
+
 .buttons {
   display: flex;
   gap: 8px;
@@ -383,7 +402,6 @@ button.primary:hover {
   justify-content: center;
   gap: 10px;
   cursor: pointer;
-  animation: pop-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .overlay-image {
@@ -392,7 +410,7 @@ button.primary:hover {
   max-height: 250px;
   object-fit: contain;
   filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.3));
-  animation: bounce 1.6s ease-in-out infinite;
+  animation: arrive 1s cubic-bezier(0.22, 1, 0.36, 1) backwards, bounce 1.6s 1s ease-in-out infinite;
 }
 
 .overlay-bubble {
@@ -407,6 +425,7 @@ button.primary:hover {
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow: 0 4px 14px #0002;
+  animation: appear 0.7s 0.9s ease-out backwards;
 }
 
 .overlay-bubble::before {
@@ -461,14 +480,24 @@ button.primary:hover {
   color: color-mix(in srgb, var(--ink) 62%, var(--surface));
 }
 
-@keyframes pop-in {
+@keyframes arrive {
   from {
-    transform: scale(0.3);
+    transform: translateY(24px) scale(0.94);
     opacity: 0;
   }
-  to {
-    transform: scale(1);
-    opacity: 1;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes arrive {
+    from {
+      opacity: 0;
+    }
   }
 }
 

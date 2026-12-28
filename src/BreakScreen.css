@@ -30,6 +30,14 @@
   text-align: center;
   padding: 56px 20px 16px;
 }
+.break-screen[data-shown=false] { background: transparent }
+.break-screen[data-shown=false] > * { visibility: hidden }
+.break-screen[data-shown=true] { animation: break-backdrop 1.2s ease-out }
+.break-screen[data-shown=true] img { animation: arrive .9s .6s cubic-bezier(.22, 1, .36, 1) backwards }
+.break-screen[data-shown=true] :is(section span, h1) { animation: appear .7s 1.4s ease-out backwards }
+.break-screen[data-shown=true] [role=timer] { animation: appear .7s 1.7s ease-out backwards }
+.break-screen[data-shown=true] > :is(.break-close, small) { animation: appear .7s 2s ease-out backwards }
+@keyframes break-backdrop { from { background-color: transparent } }
 .break-screen section span { font-weight: 600; font-size: clamp(16px, 2vh, 24px) }
 .break-screen img { width: min(40vw, 25vh); height: min(40vw, 25vh); object-fit: contain }
 .break-screen h1 {

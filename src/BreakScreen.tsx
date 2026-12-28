@@ -18,6 +18,7 @@ export default function BreakScreen() {
   const t = useText()
   const [state, setState] = useState<FullState>()
   const [holding, hold] = useState(false)
+  const [shown, setShown] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -38,7 +39,7 @@ export default function BreakScreen() {
   const phase = timer?.phase
   const showing = timer?.running && (phase === "shortBreak" || phase === "longBreak")
   useEffect(() => {
-    if (showing) void invoke("break_ready").catch(leave)
+    if (showing) void invoke("break_ready").then(() => setShown(true), leave)
   }, [showing])
 
   useEffect(() => {
@@ -81,7 +82,7 @@ export default function BreakScreen() {
     : t(BUILTINS.find(c => c.id === image?.value)?.messages[phase] ?? "Time to rest")
   const time = [Math.floor(timer.remainingSecs / 60), timer.remainingSecs % 60]
     .map(n => String(n).padStart(2, "0")).join(":")
-  return <main className="break-screen" data-phase={phase}>
+  return <main className="break-screen" data-phase={phase} data-shown={shown}>
     <button className="break-close" aria-label={t("Skip break")} onClick={() => dialog.current?.showModal()}>×</button>
     <section>
       <span>{t(phase === "shortBreak" ? "Short break" : "Long break")}</span>

@@ -37,6 +37,7 @@ fn open(app: &AppHandle, label: String, monitor: &tauri::Monitor) -> tauri::Resu
         .visible(false)
         .focused(false)
         .decorations(false)
+        .transparent(true)
         .always_on_top(true)
         .skip_taskbar(true)
         .shadow(false)

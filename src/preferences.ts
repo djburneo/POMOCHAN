@@ -7,7 +7,7 @@ import { translate } from "./language"
 
 export const defaults = {
   volume: 40, alarm: "Bell", focus: "None", ticking: "None", breakTicking: "None",
-  desktop: true, minute: false, seconds: 5, style: "Default",
+  desktop: true, minuteReminder: true, seconds: 5, style: "Default",
   messages: { work: "Time to focus!", shortBreak: "Take a short break!", longBreak: "Enjoy a longer break!" },
   theme: "Light", language: "English", zone: "System", date: "DD/MM/YYYY", clock: "24"
 }
@@ -60,37 +60,46 @@ export function timestamp(p: Preferences) {
   const parts = new Intl.DateTimeFormat("en", { timeZone: zone(p), day: "2-digit", month: "2-digit", year: "numeric" }).formatToParts(now)
   const value = (type: string) => parts.find(part => part.type === type)!.value
   const date = p.date.replace("YYYY", value("year")).replace("MM", value("month")).replace("DD", value("day"))
-  const time = new Intl.DateTimeFormat(p.clock === "12" ? "en-US" : "en-GB", {
+  return date + " · " + clockTime(p, now)
+}
+
+function clockTime(p: Preferences, date: Date) {
+  return new Intl.DateTimeFormat(p.clock === "12" ? "en-US" : "en-GB", {
     timeZone: zone(p), hour: "2-digit", minute: "2-digit"
-  }).format(now)
-  return date + " · " + time
+  }).format(date)
+}
+
+export function finishTime(p: Preferences, seconds: number) {
+  const now = new Date()
+  const end = new Date(now.getTime() + seconds * 1000)
+  const day = new Intl.DateTimeFormat("en-GB", { timeZone: zone(p), dateStyle: "short" })
+  return { time: clockTime(p, end), tomorrow: day.format(now) !== day.format(end) }
 }
 
 export interface Notice {
   title: string
   detail: string
   body: string
-  stamp: string
+  time: string
   seconds: number
+  sticky: boolean
   style: string
   phase: Stage
 }
 
-type EventKind = "start" | "end" | "minute" | "test"
+type EventKind = "end" | "minute" | "test"
 
 export function sendNotice(p: Preferences, kind: EventKind, timer: Snapshot) {
   const t = translate(p.language)
   const phase = timer.phase
   const name = t({ preparation: "Preparation", work: "Pomodoro", shortBreak: "Short break", longBreak: "Long break" }[phase])
-  const status = kind === "minute" ? "One minute left" : kind === "test" ? "Test notification" : timer.waiting ? "Ready" : "Started"
-  const finished = timer.status === "complete" && kind !== "test"
+  const status = kind === "minute" ? "One minute left" : kind === "test" ? "Test notification" : "Ready"
   const custom = p.style === "Custom"
-  const title = finished ? t("Session complete") : custom ? name + " · " + t(status) : name
-  const detail = finished || custom ? "" : t(status)
-  const body = finished ? timer.completed + " " + t("Pomodoros completed") : kind === "minute" ? t("Wrap up this phase.") :
-    custom && phase !== "preparation" ? p.messages[phase].trim() :
-    (timer.waiting && kind !== "test" ? t("Press Start to begin") + " · " : "") + timer.totalSecs / 60 + " min"
-  const notice: Notice = { title, detail, body, stamp: timestamp(p), seconds: p.seconds, style: p.style, phase }
+  const message = custom && phase !== "preparation"
+  const time = kind === "minute" || message ? "" : timer.totalSecs / 60 + " min"
+  const body = kind === "minute" ? t("Wrap up this phase.") :
+    message ? p.messages[phase].trim() : kind === "test" ? "" : t("Press Start to begin")
+  const notice: Notice = { title: name, detail: t(status), body, time, seconds: p.seconds, sticky: kind === "minute", style: p.style, phase }
   return invoke<void>("show_notice", { notice })
 }
 
@@ -110,7 +119,7 @@ export function useTimerAudio(timer: Snapshot | undefined, prefs: Preferences, e
       if (!active) return
       const p = readPreferences()
       if (kind === "end") sample("alarm", p.alarm, p.volume)
-      if (p.desktop && (kind !== "minute" || p.minute)) {
+      if (p.desktop && (kind === "minute" ? p.minuteReminder : snapshot.waiting)) {
         void sendNotice(p, kind, snapshot).catch(e => error(String(e)))
       }
     })

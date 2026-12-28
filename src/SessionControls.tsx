@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { api, Pace, Snapshot } from "./api"
 import { useText } from "./language"
+import { finishTime, Preferences } from "./preferences"
 import Timeline, { duration } from "./Timeline"
 
 export function SmartProgress({ timer }: { timer: Snapshot }) {
@@ -16,7 +17,8 @@ export function SmartProgress({ timer }: { timer: Snapshot }) {
   </div>
 }
 
-export default function SessionControls({ close, start, running, busy }: {
+export default function SessionControls({ prefs, close, start, running, busy }: {
+  prefs: Preferences
   close: () => void
   start: (minutes: number, pace: Pace) => Promise<void>
   running: boolean
@@ -67,7 +69,7 @@ export default function SessionControls({ close, start, running, busy }: {
     }}>
       <h2 id="smart-title">✦ {t("Smart Session")}</h2>
       <div className="session-line">
-        <strong>{t("Available time")}</strong>
+        <strong>{t("I want to work for")}</strong>
         <div className="session-inputs">
           {input("Hours", hours, setHours, 24)}
           {input("Minutes", minutes, setMinutes, 59)}
@@ -79,7 +81,7 @@ export default function SessionControls({ close, start, running, busy }: {
             onClick={() => setPace(option)}>{t(option)}</button>)}
       </div>
       {!valid && <p role="alert">{t("Choose between 1 minute and 24 hours.")}</p>}
-      {timer && <Plan timer={timer} time={time} />}
+      {timer && <Plan prefs={prefs} timer={timer} time={time} />}
       {running && <p>{t("Your regular timer will pause when you start.")}</p>}
       {error && <p role="alert">{error}</p>}
       <footer>
@@ -90,20 +92,32 @@ export default function SessionControls({ close, start, running, busy }: {
   </dialog>
 }
 
-function Plan({ timer, time }: { timer: Snapshot, time: number }) {
+function Plan({ prefs, timer, time }: { prefs: Preferences, timer: Snapshot, time: number }) {
   const t = useText()
+  const [, refresh] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => refresh(n => n + 1), 1000)
+    return () => clearInterval(id)
+  }, [])
   const total = timer.plan.reduce((sum, item) => sum + item.seconds, 0)
   const focus = timer.plan.filter(s => s.phase === "work").reduce((sum, item) => sum + item.seconds, 0)
   const unused = time * 60 - total
+  const finish = finishTime(prefs, total)
   return <section className="smart-plan" aria-live="polite">
     <div className="session-line"><strong>{t("Session")}</strong><strong>{duration(total)}</strong></div>
+    <div className="session-line">
+      <span>{t("Estimated finish")}</span>
+      <span>{finish.time}{finish.tomorrow && " · " + t("Tomorrow")}</span>
+    </div>
     <Timeline timer={timer} />
     {(["work", "shortBreak", "longBreak"] as const).map(phase => {
       const items = timer.plan.filter(item => item.phase === phase)
       const label = { work: "Pomodoro", shortBreak: "Short break", longBreak: "Long break" }[phase]
+      const lengths = [...new Set(items.map(item => item.seconds))]
       return items.length ? <div className="session-line" key={phase}>
         <span data-phase={phase}>{t(label)}</span>
-        <span>{items.length} × {duration(items[0].seconds)}</span>
+        <span>{lengths.map(seconds =>
+          `${items.filter(item => item.seconds === seconds).length} × ${duration(seconds)}`).join(" + ")}</span>
       </div> : null
     })}
     <div className="session-line smart-totals">

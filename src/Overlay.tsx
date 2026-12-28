@@ -11,6 +11,10 @@ export default function Overlay() {
   const t = useText()
   const [payload, setPayload] = useState<OverlayPayload | null>(null);
   const [showCount, setShowCount] = useState(0);
+  const hide = () => {
+    setPayload(null)
+    void api.hideOverlay()
+  }
 
   useEffect(() => {
     api.currentOverlay().then((p) => {
@@ -32,7 +36,7 @@ export default function Overlay() {
 
   useEffect(() => {
     if (showCount === 0) return;
-    const timeout = setTimeout(() => api.hideOverlay(), AUTO_HIDE_MS);
+    const timeout = setTimeout(hide, AUTO_HIDE_MS);
     return () => clearTimeout(timeout);
   }, [showCount]);
 
@@ -40,7 +44,7 @@ export default function Overlay() {
   const message = payload.message ?? BUILTINS.find(b => b.id === payload.image.value)?.messages[payload.phase];
 
   return (
-    <div className="overlay-card" key={showCount} onClick={() => api.hideOverlay()}>
+    <div className="overlay-card" key={showCount} onClick={hide}>
       <img className="overlay-image" src={imageUrl(payload.image)} alt="" draggable={false} />
       <div className="overlay-bubble">
         <p>{payload.message ?? t(message ?? "")}</p>
