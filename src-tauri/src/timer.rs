@@ -119,8 +119,7 @@ pub struct Timer {
     status: Status,
     completed: u32,
     cycle: u32,
-    since_break: u32,
-    manual: Option<Phase>,
+    history: Vec<Vec<Segment>>,
     remaining: Duration,
     total: Duration,
     ends_at: Option<Instant>,
@@ -192,8 +191,7 @@ impl Timer {
             status: Status::Idle,
             completed: 0,
             cycle: 1,
-            since_break: 0,
-            manual: None,
+            history: Vec::new(),
             remaining: Duration::ZERO,
             total: Duration::ZERO,
             ends_at: None,
@@ -266,21 +264,31 @@ impl Timer {
         self.remaining = self.total;
     }
 
-    pub fn select_phase(&mut self, settings: &Settings, phase: Phase) {
-        if self.pace.is_some() || phase == self.phase() || self.status == Status::Complete
-            || (phase == Phase::Preparation && self.plan[self.index].phase != Phase::Preparation)
-        {
-            return;
+    pub fn previous(&mut self) -> bool {
+        if self.status == Status::Complete {
+            return false;
         }
+        if self.index == 0 {
+            let Some(plan) = self.history.pop() else {
+                return false;
+            };
+            self.plan = plan;
+            self.index = self.plan.len();
+        }
+        self.index -= 1;
+        let segment = &mut self.plan[self.index];
+        if segment.phase == Phase::Work && (!segment.skipped || self.pace.is_none()) {
+            self.completed -= 1;
+        }
+        if segment.phase == Phase::LongBreak {
+            self.cycle -= 1;
+        }
+        segment.skipped = false;
+        segment.spent = 0;
         self.ends_at = None;
         self.status = Status::Ready;
-        self.manual = (phase != self.plan[self.index].phase).then_some(phase);
-        if self.manual.is_some() {
-            self.total = settings.duration(phase);
-            self.remaining = self.total;
-        } else {
-            self.load_phase();
-        }
+        self.load_phase();
+        true
     }
 
     pub fn apply_settings(&mut self, previous: &Settings, next: &Settings) {
@@ -290,7 +298,7 @@ impl Timer {
     }
 
     pub fn phase(&self) -> Phase {
-        self.manual.unwrap_or(self.plan[self.index].phase)
+        self.plan[self.index].phase
     }
 
     pub fn status(&self) -> Status {
@@ -353,15 +361,6 @@ impl Timer {
         if self.status == Status::Complete {
             return phase;
         }
-        if self.manual.take().is_some() {
-            self.ends_at = None;
-            self.load_phase();
-            self.status = Status::Ready;
-            if !skipped {
-                return self.phase();
-            }
-        }
-        let phase = self.phase();
         let spent = if skipped {
             self.total.saturating_sub(self.remaining(now))
         } else {
@@ -374,10 +373,8 @@ impl Timer {
             if !skipped || self.pace.is_none() {
                 self.completed += 1;
             }
-            self.since_break += 1;
         }
         if phase == Phase::LongBreak {
-            self.since_break = 0;
             self.cycle += 1;
         }
         self.ends_at = None;
@@ -389,7 +386,7 @@ impl Timer {
         self.index += 1;
         if self.index == self.plan.len() {
             self.index = 0;
-            self.plan.clear();
+            self.history.push(std::mem::take(&mut self.plan));
             self.extend(settings, Phase::Work, 0);
         }
         self.load_phase();
@@ -406,7 +403,7 @@ impl Timer {
     }
 
     pub fn end_break(&mut self, settings: &Settings, auto: AutoStart, now: Instant) -> Phase {
-        self.advance(settings, auto, now, self.manual.is_none())
+        self.advance(settings, auto, now, true)
     }
 
     pub fn skip(&mut self, settings: &Settings, auto: AutoStart, now: Instant) -> Phase {
@@ -455,47 +452,37 @@ mod tests {
     }
 
     #[test]
-    fn switching_restarts_without_advancing() {
-        let s = settings();
+    fn previous_restarts_preparation_and_waits() {
+        let s = Settings { preparation_minutes: 5, ..settings() };
         let mut timer = Timer::new(&s);
         let now = Instant::now();
         timer.start(now);
-        timer.pause(now + Duration::from_secs(900));
-        assert_eq!(timer.remaining(now).as_secs(), 600);
-        timer.select_phase(&s, Phase::ShortBreak);
+        assert!(!timer.previous());
+        timer.skip(&s, AutoStart::default(), now + Duration::from_secs(10));
         timer.start(now);
-        timer.select_phase(&s, Phase::LongBreak);
-        assert_eq!(timer.remaining(now).as_secs(), 900);
-        timer.select_phase(&s, Phase::Work);
-        assert_eq!(timer.remaining(now).as_secs(), 1500);
+        assert!(timer.previous());
+        assert_eq!(timer.phase(), Phase::Preparation);
         assert_eq!(timer.status(), Status::Ready);
-        assert_eq!(timer.completed, 0);
-        assert_eq!(timer.index, 0);
+        assert_eq!(timer.remaining(now).as_secs(), 300);
         assert_eq!(timer.plan[0].spent, 0);
+        assert!(!timer.plan[0].skipped);
+        assert!(timer.start(now));
     }
 
     #[test]
-    fn manual_break_returns_to_scheduled_round_even_with_auto_start() {
+    fn previous_crosses_unlimited_cycles() {
         let s = settings();
         let mut timer = Timer::new(&s);
         let now = Instant::now();
-        let auto = AutoStart { pomodoros: true, breaks: true };
-        for _ in 0..4 {
-            timer.skip(&s, auto, now);
+        for _ in 0..timer.plan.len() {
+            timer.skip(&s, AutoStart::default(), now);
         }
-        let plan = serde_json::to_string(&timer.plan).unwrap();
-        timer.select_phase(&s, Phase::LongBreak);
-        timer.start(now);
-        assert_eq!(timer.tick(&s, auto, now + s.duration(Phase::LongBreak)), Some(Phase::Work));
-        assert_eq!(timer.index, 4);
+        assert_eq!(timer.cycle, 2);
+        assert!(timer.previous());
+        assert_eq!(timer.phase(), Phase::LongBreak);
+        assert_eq!(timer.cycle, 1);
+        assert!(timer.previous());
         assert_eq!(timer.completed, 2);
-        assert_eq!(timer.status(), Status::Ready);
-        assert_eq!(serde_json::to_string(&timer.plan).unwrap(), plan);
-        timer.select_phase(&s, Phase::ShortBreak);
-        assert_eq!(timer.skip(&s, auto, now), Phase::LongBreak);
-        assert_eq!(timer.completed, 3);
-        assert_eq!(timer.index, 5);
-        assert_eq!(timer.plan[4].spent, 0);
     }
 
     #[test]
@@ -512,9 +499,6 @@ mod tests {
         let s = settings();
         let now = Instant::now();
         let mut timer = Timer::new(&s);
-        timer.select_phase(&s, Phase::ShortBreak);
-        timer.select_phase(&s, Phase::Work);
-        assert_eq!(timer.status(), Status::Ready);
         assert!(timer.start(now));
         timer.pause(now);
         assert!(!timer.start(now));
@@ -733,29 +717,23 @@ mod tests {
     }
 
     #[test]
-    fn preparation_is_selectable_only_until_finished_or_skipped() {
-        let s = Settings { preparation_minutes: 5, ..settings() };
-        let now = Instant::now();
-        for skip in [false, true] {
-            let mut timer = Timer::new(&s);
-            for phase in [Phase::ShortBreak, Phase::LongBreak, Phase::Work] {
-                timer.select_phase(&s, phase);
-                assert_eq!(timer.phase(), phase);
-                timer.select_phase(&s, Phase::Preparation);
-                assert_eq!(timer.phase(), Phase::Preparation);
-                assert_eq!(timer.remaining(now).as_secs(), 300);
-            }
-            timer.start(now);
-            if skip {
-                timer.skip(&s, AutoStart::default(), now);
-            } else {
-                timer.tick(&s, AutoStart::default(), now + Duration::from_secs(300));
-            }
-            timer.select_phase(&s, Phase::Preparation);
-            assert_eq!(timer.phase(), Phase::Work);
-            timer.reset(&s);
-            assert_eq!(timer.phase(), Phase::Preparation);
+    fn replay_then_finish_all_rounds() {
+        let s = Settings { session_minutes: 130, ..settings() };
+        let mut timer = Timer::new(&s);
+        let mut now = Instant::now();
+        let auto = AutoStart { pomodoros: true, breaks: true };
+        timer.start(now);
+        timer.skip(&s, auto, now);
+        assert!(timer.previous());
+        assert_eq!(timer.completed, 0);
+        timer.start(now);
+        for _ in 0..timer.plan.len() {
+            now += timer.total;
+            assert!(timer.tick(&s, auto, now).is_some());
         }
+        assert_eq!(timer.status(), Status::Complete);
+        assert_eq!(timer.completed, 4);
+        assert!(!timer.previous());
     }
 
     #[test]
@@ -868,7 +846,6 @@ mod tests {
         let s = settings();
         let auto = AutoStart { pomodoros: false, breaks: false };
         timer.start(now);
-        timer.select_phase(&s, Phase::LongBreak);
         assert_eq!(timer.phase(), Phase::Work);
         timer.tick(&s, auto, now + timer.total);
         assert_eq!(timer.phase(), Phase::ShortBreak);

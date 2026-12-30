@@ -275,11 +275,18 @@ fn reset_timer(app: AppHandle, state: State<'_, Shared>) -> FullState {
 }
 
 #[tauri::command]
-fn select_phase(phase: Phase, state: State<'_, Shared>) -> FullState {
-    let mut guard = lock(&state);
-    let s = &mut *guard;
-    s.timer.select_phase(&s.config.settings, phase);
-    s.full()
+fn previous_phase(app: AppHandle, state: State<'_, Shared>) -> FullState {
+    let full = {
+        let mut s = lock(&state);
+        if !s.timer.previous() {
+            return s.full();
+        }
+        s.overlay = None;
+        s.full()
+    };
+    broadcast(&app, full.timer.clone());
+    hide_overlay(app);
+    full
 }
 
 #[tauri::command]
@@ -465,7 +472,7 @@ pub fn run() {
             start_timer,
             pause_timer,
             reset_timer,
-            select_phase,
+            previous_phase,
             skip_phase,
             save_settings,
             save_presets,
@@ -529,7 +536,9 @@ mod assignment_tests {
         state.timer.start(now);
         assert!(state.timer.break_deadline().is_none());
         for phase in [Phase::ShortBreak, Phase::LongBreak] {
-            state.timer.select_phase(&settings, phase);
+            while state.timer.phase() != phase {
+                state.timer.skip(&settings, timer::AutoStart { pomodoros: false, breaks: false }, now);
+            }
             assert!(state.timer.break_deadline().is_none());
             state.timer.start(now);
             state.protection = Some((state.timer.break_deadline().unwrap(), 2));

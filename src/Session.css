@@ -111,15 +111,8 @@
   .app > .error { order: 2 }
 }
 
-.timer-navigation {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.timer-navigation .phase-tabs { min-width: 0 }
 .smart-launch {
+  align-self: center;
   flex: none;
   border: 1px solid #1116;
   background: #ffffff40;
@@ -128,7 +121,6 @@
   font-size: .85rem;
 }
 @container (max-width: 475px) {
-  .timer-navigation { flex-direction: column; gap: 6px }
   .smart-launch { padding: 6px 12px; font-size: .8rem }
 }
 

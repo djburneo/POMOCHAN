@@ -10,7 +10,6 @@ import {
   imageUrl,
   PHASES,
   STAGES,
-  Stage,
   Snapshot,
 } from "./api";
 import TitleBar from "./TitleBar";
@@ -119,8 +118,7 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
     plan(true)
   }
   const [minutes, seconds] = splitTime(timer.remainingSecs);
-  const scheduled = timer.plan[timer.index].phase
-  const tabs: Stage[] = scheduled === "preparation" ? STAGES : PHASES
+  const phases = timer.plan[0].phase === "preparation" ? STAGES : PHASES
   const currentImage = !complete && images[timer.phase]
 
 
@@ -145,19 +143,23 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
       <div className={`timer-row ${timerOpen ? "" : "solo"}`}>
         <div className="timer-col">
         <section className={`timer-card phase-${timer.phase}`}>
-          {complete ? <strong>{t("Session complete")}</strong> : timer.pace ? <SmartProgress timer={timer} /> : <>
+          {!complete && (
+            <div className="phase-indicators">
+              {phases.map(phase => (
+                <span key={phase} aria-current={phase === timer.phase ? "step" : undefined}>
+                  {t(labels[phase])}
+                </span>
+              ))}
+            </div>
+          )}
+          {complete ? <strong>{t("Session complete")}</strong> : timer.pace ? <SmartProgress timer={timer} /> : (
             <div className="timer-navigation">
-            <div className="phase-tabs">
-              {tabs.map(phase => <button key={phase} aria-pressed={phase === timer.phase}
-                disabled={busy} onClick={() => {
-                  if (phase !== timer.phase) run(() => api.selectPhase(phase))
-                }}>{t(labels[phase])}</button>)}
+              <button className="smart-launch" disabled={busy} onClick={() => plan(true)}>✦ {t("Smart Session")}</button>
+              {timer.phase !== "preparation" && (
+                <strong className="round">{t("Round")} {round} {t("of")} {limit}</strong>
+              )}
             </div>
-            <button className="smart-launch" disabled={busy} onClick={() => plan(true)}>✦ {t("Smart Session")}</button>
-            </div>
-            <strong className="round">{
-              `${t("Round")} ${round} ${t("of")} ${limit}`}</strong>
-          </>}
+          )}
           <div className="time" data-long={minutes.length > 2}>
             <span>{minutes}</span>
             <span className="time-sep">:</span>
@@ -183,6 +185,8 @@ export default function App({ prefs, save }: { prefs: Preferences, save: (p: Pre
           )}
           {(timerOpen || timer.pace) && !complete && (
             <>
+              <button disabled={busy || (timer.index === 0 && timer.cycle === 1)}
+                onClick={() => run(api.previous)}>{t("Previous")}</button>
               <button disabled={busy}
                 onClick={() => run(api.skip)}>{t("Skip")}</button>
               <button disabled={busy} onClick={reset}>{t(timer.pace ? "End" : "Reset")}</button>

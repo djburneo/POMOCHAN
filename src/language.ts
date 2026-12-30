@@ -93,7 +93,7 @@ const spanish: Record<string, string> = {
   "Press Start to begin": "Pulsa Iniciar para comenzar",
   "Round": "Ronda", "of": "de", "Exit focus view": "Salir de la vista de enfoque",
   "Timer": "Temporizador", "Ready": "Listo", "Paused": "En pausa", "Next": "Siguiente", "DONE": "HECHOS",
-  "Start": "Iniciar", "Pause": "Pausar", "Skip": "Saltar", "Reset": "Reiniciar", "Save": "Guardar",
+  "Start": "Iniciar", "Pause": "Pausar", "Previous": "Anterior", "Skip": "Saltar", "Reset": "Reiniciar", "Save": "Guardar",
   "Cancel": "Cancelar", "Close": "Cerrar", "Minimize": "Minimizar", "Maximize": "Maximizar",
   "Quick presets": "Ajustes rápidos", "Quick focus": "Enfoque breve", "Deep work": "Trabajo profundo", "Classic": "Clásico",
   "+ New": "+ Nuevo", "Save as preset": "Guardar como ajuste", "My presets": "Mis ajustes",

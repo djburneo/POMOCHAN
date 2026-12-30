@@ -274,39 +274,41 @@ button.primary:hover {
   background: var(--long);
 }
 
-.phase-tabs {
+.phase-indicators {
   display: flex;
   align-self: center;
-  width: min(100%, 390px);
+  width: min(100%, 520px);
   padding: 4px;
   background: #ffffff50;
   border-radius: 30px;
-}
-
-.phase-tabs button {
-  flex: 1;
-  border: none;
-  padding: 8px 2px;
-  font-size: clamp(.72rem, 4cqi, .9rem);
   color: #111;
+  font-size: clamp(.72rem, 3.3cqi, .9rem);
+  font-weight: 600;
+  line-height: 1.15;
 }
 
-.phase-tabs:has(> :nth-child(4)) {
-  width: min(100%, 520px);
+.phase-indicators span {
+  display: grid;
+  place-items: center;
+  flex: 1 1 0;
+  padding: 7px 2px;
+  border-radius: 30px;
+  text-align: center;
+  text-wrap: balance;
 }
 
-.phase-tabs:has(> :nth-child(4)) button {
-  flex: 1 1 auto;
-  font-size: clamp(.72rem, 3.6cqi, .9rem);
-}
-
-.phase-tabs button[aria-pressed=true],
-[data-theme="dark"] .phase-tabs button[aria-pressed=true]:hover {
+.phase-indicators [aria-current] {
   background: #111;
   color: white;
 }
 
-.phase-preparation .round { visibility: hidden }
+.timer-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 
 .round {
   text-align: center;
@@ -364,6 +366,10 @@ button.primary:hover {
 .buttons {
   display: flex;
   gap: 8px;
+}
+
+.buttons button {
+  padding-inline: clamp(6px, 4vw - 8px, 18px);
 }
 
 .buttons .primary {
